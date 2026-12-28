@@ -20,7 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable, CommandRejected }
+enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable, CommandRejected, NotConfigured }
 
 class CcuException(val error: CcuError, cause: Throwable? = null) : Exception(error.name, cause)
 
@@ -66,6 +66,7 @@ class RegaClient(private val settings: SettingsStore) {
 	}
 
 	private fun execute(config: CcuConfig, script: String): String {
+		if (config.host.isBlank()) throw CcuException(CcuError.NotConfigured)
 		val url = try {
 			HttpUrl.Builder()
 				.scheme(if (config.useHttps) "https" else "http")

@@ -73,6 +73,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 
 	/** Uses the stored structure if there is one, so a normal app start does not burden the CCU. */
 	fun start() {
+		if (config.value.host.isBlank()) return
 		if (_state.value.inventory == null && inventoryJob?.isActive != true) loadInventory(useCache = true)
 	}
 

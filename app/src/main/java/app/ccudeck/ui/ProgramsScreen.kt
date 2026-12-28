@@ -93,8 +93,19 @@ fun ProgramsScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: (
 			(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
 			if (all != null) {
 				item(key = "internal") { InternalSwitch(internalCount, showInternal, viewModel::setShowInternalPrograms) }
-				items(all.filter { showInternal || !it.isInternal }, key = { it.id }) { program ->
+				val (internal, normal) = all.partition { it.isInternal }
+				fun rows(programs: List<Program>) = items(programs, key = { it.id }) { program ->
 					ProgramRow(program, onOpen = { openId = program.id }, onRun = { viewModel.runProgram(program) })
+				}
+				rows(normal)
+				if (showInternal && internal.isNotEmpty()) {
+					item(key = "internal header") {
+						Text(
+							stringResource(R.string.internal_header), Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
+							style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+						)
+					}
+					rows(internal)
 				}
 			}
 		}
@@ -133,7 +144,6 @@ private fun ProgramRow(program: Program, onOpen: () -> Unit, onRun: () -> Unit) 
 		supportingContent = {
 			val parts = listOfNotNull(
 				if (program.isActive) stringResource(R.string.automatic) else null,
-				if (program.isInternal) stringResource(R.string.internal) else null,
 				program.lastRunText(),
 			)
 			Text(parts.joinToString(" · "))

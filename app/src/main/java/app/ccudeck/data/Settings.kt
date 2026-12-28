@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class CcuConfig(
-	val host: String = DEFAULT_HOST,
+	/** Empty until the user has set up the connection. */
+	val host: String = "",
 	val encrypted: Boolean = false,
 	val username: String = "",
 	val password: String = "",
@@ -25,7 +26,8 @@ data class CcuConfig(
 	val useHttps get() = encrypted || username.isNotEmpty()
 
 	companion object {
-		const val DEFAULT_HOST = "ccu3-webui"
+		/** Name a CCU3 has in most home networks; offered as an example. */
+		const val EXAMPLE_HOST = "ccu3-webui"
 	}
 }
 
@@ -40,7 +42,7 @@ class SettingsStore(context: Context) {
 	val certificate: StateFlow<String?> = _certificate.asStateFlow()
 
 	private fun load() = CcuConfig(
-		host = prefs.getString("host", null) ?: CcuConfig.DEFAULT_HOST,
+		host = prefs.getString("host", null).orEmpty(),
 		encrypted = prefs.getBoolean("encrypted", false),
 		username = prefs.getString("username", null).orEmpty(),
 		password = prefs.getString("password", null)?.let(SecretBox::open).orEmpty(),

@@ -30,10 +30,13 @@ object RegaScripts {
 		WriteLine("END");
 	""".trimIndent()
 
-	/** Sends the commands and reports how many the CCU accepted. */
+	/**
+	 * Sends the commands and reports how many datapoints exist. The result of State() is ignored on purpose:
+	 * the CCU often returns false although the device obeys. What really happened shows when values are read back.
+	 */
 	fun write(commands: List<Command>): String = buildString {
 		append("object o; integer n = 0;\n")
-		for (c in commands) append("o = dom.GetObject(${c.datapointId}); if (o) { if (o.State(${c.value.literal})) { n = n + 1; } }\n")
+		for (c in commands) append("o = dom.GetObject(${c.datapointId}); if (o) { o.State(${c.value.literal}); n = n + 1; }\n")
 		append("WriteLine(n);\nWriteLine(\"END\");")
 	}
 
@@ -105,7 +108,7 @@ object RegaParser {
 				isInternal = f[4] == "false" || f[5] == "true",
 				lastRun = f[6].takeUnless { it.isBlank() || it.startsWith("1970") },
 			)
-		}.distinctBy { it.id }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+		}.distinctBy { it.id }.sortedWith(compareBy<Program> { it.isInternal }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 	}
 
 	fun acceptedCommands(response: String): Int = payload(response).firstOrNull()?.trim()?.toIntOrNull() ?: 0

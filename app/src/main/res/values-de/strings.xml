@@ -27,7 +27,6 @@
     <string name="encrypted_hint">Mit Anmeldung immer aktiv.</string>
     <string name="username">Benutzername (optional)</string>
     <string name="password">Passwort</string>
-    <string name="login_hint">Nur nötig, wenn in der CCU die Authentifizierung eingeschaltet ist.</string>
     <string name="refresh_interval">Alle %1$d Sekunden aktualisieren</string>
     <string name="refresh_hint">Nur das geöffnete Gewerk wird aktualisiert, und nur solange die App sichtbar ist.</string>
     <string name="certificate">Gemerktes Zertifikat</string>
@@ -89,14 +88,13 @@
     <string name="stop">Stopp</string>
     <string name="down">Ab</string>
     <string name="error_command">Die CCU hat den Befehl nicht angenommen.</string>
-    <string name="username_hint">Groß- und Kleinschreibung muss genau stimmen, anders als auf der CCU-Webseite.</string>
+    <string name="username_hint">Groß-/Kleinschreibung beachten</string>
     <string name="language">Sprache</string>
     <string name="language_system">System</string>
     <string name="programs">Programme</string>
     <string name="show_internal">Interne Programme anzeigen</string>
     <string name="no_internal">Auf dieser CCU gibt es keine.</string>
     <string name="internal_count">Als intern markiert: %1$d</string>
-    <string name="internal">Intern</string>
     <string name="automatic">Automatik</string>
     <string name="automatic_hint">Die CCU startet es selbst, wenn die Bedingungen erfüllt sind. Von Hand starten geht immer.</string>
     <string name="last_run">Zuletzt: %1$s</string>
@@ -105,6 +103,9 @@
     <string name="run_program">%1$s starten</string>
     <string name="program_started">%1$s gestartet</string>
     <string name="close">Schließen</string>
+    <string name="set_up">Verbindung einrichten</string>
+    <string name="error_not_configured">Bitte richte zuerst in den Einstellungen die Verbindung zur CCU ein.</string>
+    <string name="internal_header">Systeminterne Programme</string>
     <plurals name="channel_count">
         <item quantity="one">%1$d Kanal</item>
         <item quantity="other">%1$d Kanäle</item>

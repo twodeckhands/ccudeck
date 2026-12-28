@@ -28,7 +28,6 @@
     <string name="encrypted_hint">Always on when a login is set.</string>
     <string name="username">User name (optional)</string>
     <string name="password">Password</string>
-    <string name="login_hint">Only needed if authentication is switched on in the CCU.</string>
     <string name="refresh_interval">Refresh every %1$d seconds</string>
     <string name="refresh_hint">Only the open category is refreshed, and only while the app is visible.</string>
     <string name="certificate">Remembered certificate</string>
@@ -90,14 +89,13 @@
     <string name="stop">Stop</string>
     <string name="down">Down</string>
     <string name="error_command">The CCU did not accept the command.</string>
-    <string name="username_hint">Upper and lower case must match exactly, unlike on the CCU website.</string>
+    <string name="username_hint">Case sensitive</string>
     <string name="language">Language</string>
     <string name="language_system">System</string>
     <string name="programs">Programs</string>
     <string name="show_internal">Show internal programs</string>
     <string name="no_internal">There are none on this CCU.</string>
     <string name="internal_count">Marked as internal: %1$d</string>
-    <string name="internal">Internal</string>
     <string name="automatic">Automatic</string>
     <string name="automatic_hint">The CCU runs it on its own when its conditions are met. Starting it by hand always works.</string>
     <string name="last_run">Last run: %1$s</string>
@@ -106,6 +104,9 @@
     <string name="run_program">Run %1$s</string>
     <string name="program_started">%1$s started</string>
     <string name="close">Close</string>
+    <string name="set_up">Set up the connection</string>
+    <string name="error_not_configured">Please set up the connection to the CCU in the settings first.</string>
+    <string name="internal_header">System-internal programs</string>
     <plurals name="channel_count">
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>

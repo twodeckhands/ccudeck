@@ -66,7 +66,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
 	val nav = rememberNavController()
-	LaunchedEffect(Unit) { viewModel.start() }
 	val idArgument = listOf(navArgument("id") { type = NavType.IntType })
 	val openTab = { tab: Tab ->
 		nav.navigate(tab.route) {
@@ -87,6 +86,9 @@ private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
 			ChannelScreen(viewModel, entry.arguments!!.getInt("id"), onBack = nav::navigateUp)
 		}
 		composable("settings") { SettingsScreen(viewModel, onBack = nav::navigateUp) }
+	}
+	LaunchedEffect(Unit) {
+		if (viewModel.config.value.host.isBlank()) nav.navigate("settings") else viewModel.start()
 	}
 }
 

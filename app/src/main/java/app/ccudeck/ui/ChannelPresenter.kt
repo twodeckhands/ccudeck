@@ -91,7 +91,10 @@ class ChannelPresenter(private val locale: Locale) {
 
 	private fun switch(r: Reader): ChannelView {
 		val on = r.bool("STATE")
-		return ChannelView(R.drawable.ic_power_settings_new, onOff(on), tone = activeIf(on))
+		// Classic switch actuators mostly drive lights. Plugs, and HmIP actuators except light switches, may drive anything.
+		val device = r.channel.deviceType
+		val isLight = if (r.channel.type == "SWITCH") "-Pl" !in device else device.startsWith("HmIP-BS2") || device.startsWith("HmIP-BSL")
+		return ChannelView(if (isLight) R.drawable.ic_lightbulb else R.drawable.ic_power_settings_new, onOff(on), tone = activeIf(on))
 	}
 
 	private fun contact(r: Reader): ChannelView {

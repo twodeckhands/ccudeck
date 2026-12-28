@@ -171,8 +171,8 @@ class ChannelTest {
 	@Test
 	fun `write script contains plain literals`() {
 		val script = RegaScripts.write(listOf(Command(7, RegaValue.Flag(true)), Command(8, RegaValue.Decimal(0.35))))
-		assertTrue("dom.GetObject(7); if (o) { if (o.State(true))" in script)
-		assertTrue("dom.GetObject(8); if (o) { if (o.State(0.350))" in script)
+		assertTrue("dom.GetObject(7); if (o) { o.State(true); n = n + 1; }" in script)
+		assertTrue("dom.GetObject(8); if (o) { o.State(0.350); n = n + 1; }" in script)
 		assertEquals(2, RegaParser.acceptedCommands("2\r\nEND\r\n$TRAILER"))
 	}
 
@@ -184,10 +184,20 @@ class ChannelTest {
 				// reported again by the list of internal programs
 				"G\t6\tCleanup\tfalse\ttrue\ttrue\t$NEVER\t\r\nEND\r\n$TRAILER",
 		)
-		assertEquals(listOf("Alarm", "Cleanup", "evening"), programs.map { it.name })
-		assertEquals(listOf(true, true, false), programs.map { it.isInternal })
-		assertEquals(Program(5, "evening", "first\nsecond\tx", isActive = true, isInternal = false, lastRun = NOW), programs.last())
+		assertEquals("internal ones come last", listOf("evening", "Alarm", "Cleanup"), programs.map { it.name })
+		assertEquals(listOf(false, true, true), programs.map { it.isInternal })
+		assertEquals(Program(5, "evening", "first\nsecond\tx", isActive = true, isInternal = false, lastRun = NOW), programs.first())
 		assertNull(programs[1].lastRun)
+	}
+
+	@Test
+	fun `light switches get a bulb, plugs the power symbol`() {
+		fun icon(type: String, device: String) =
+			channel(type, "STATE|2|||true").let { (c, v) -> presenter.present(c.copy(deviceType = device), v).icon }
+		assertEquals(R.drawable.ic_lightbulb, icon("SWITCH", "HM-LC-Sw1-DR"))
+		assertEquals(R.drawable.ic_power_settings_new, icon("SWITCH", "HM-LC-Sw1-Pl-DN-R1"))
+		assertEquals(R.drawable.ic_lightbulb, icon("SWITCH_VIRTUAL_RECEIVER", "HmIP-BS2"))
+		assertEquals(R.drawable.ic_power_settings_new, icon("SWITCH_VIRTUAL_RECEIVER", "HmIP-BSM"))
 	}
 
 	@Test

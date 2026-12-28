@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.ccudeck.DeckViewModel
 import app.ccudeck.R
+import app.ccudeck.data.CcuConfig
 import app.ccudeck.data.Command
 import app.ccudeck.data.Control
 import app.ccudeck.data.DpValue
@@ -72,6 +73,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+	val config by viewModel.config.collectAsStateWithLifecycle()
 	val state by viewModel.state.collectAsStateWithLifecycle()
 	Scaffold(
 		topBar = {
@@ -92,6 +94,9 @@ fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Ta
 				Text(stringResource(R.string.loading_structure), textAlign = TextAlign.Center)
 			}
 			else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+				if (config.host.isBlank()) {
+					item { Button(onSettings, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.set_up)) } }
+				}
 				state.error?.let { item { ErrorCard(it, onRetry = viewModel::reloadInventory) } }
 				if (inventory != null && inventory.categories.isEmpty()) {
 					item { Text(stringResource(R.string.no_categories), Modifier.padding(16.dp)) }
@@ -127,15 +132,8 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 	val controls = remember(sorted) { sorted.associate { it.id to Control.of(it) } }
 
 	val polled = remember(sorted) { sorted.flatMap { it.listDatapoints } }
-	PollWhileVisible(viewModel, polled) { viewModel.pollValues(polled) }
-
-	val listState = rememberLazyListState()
-	val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-		// Look items up by key: the list may also contain an error card.
-		val fromIndex = channels.indexOfFirst { it.id == from.key }
-		val toIndex = channels.indexOfFirst { it.id == to.key }
-		if (fromIndex >= 0 && toIndex >= 0) channels = channels.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-	}
+	// Changing values would move the rows under the finger.
+	if (!isReordering) PollWhileVisible(viewModel, polled) { viewModel.pollValues(polled) }
 
 	Scaffold(
 		topBar = {
@@ -167,6 +165,14 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 			)
 		},
 	) { padding ->
+		// The padding keeps the self-scrolling zone clear of the system's swipe-home area, which would steal the finger.
+		val listState = rememberLazyListState()
+		val reorderState = rememberReorderableLazyListState(listState, scrollThresholdPadding = padding) { from, to ->
+			// Look items up by key: the list may also contain an error card.
+			val fromIndex = channels.indexOfFirst { it.id == from.key }
+			val toIndex = channels.indexOfFirst { it.id == to.key }
+			if (fromIndex >= 0 && toIndex >= 0) channels = channels.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+		}
 		LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
 			(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
 			if (channels.isEmpty()) item(key = "empty") { Text(stringResource(R.string.empty_category), Modifier.padding(16.dp)) }
@@ -201,6 +207,8 @@ private fun ChannelRow(
 	modifier: Modifier,
 	handle: (@Composable () -> Unit)?,
 ) {
+	val isKnown = view.primary != ChannelPresenter.NONE
+	var preview by remember { mutableStateOf<Float?>(null) }
 	Column {
 		ListItem(
 			modifier = modifier,
@@ -213,17 +221,20 @@ private fun ChannelRow(
 			trailingContent = handle ?: {
 				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 					Text(
-						view.primary.resolve(),
+						view.primaryText(preview),
 						Modifier.widthIn(max = 160.dp),
 						color = view.tone.color(),
 						style = MaterialTheme.typography.titleMedium,
 						fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
 						textAlign = TextAlign.End,
 					)
-					if (control != null && view.primary != ChannelPresenter.NONE) ListSwitch(control, values, onCommand)
+					if (control is Control.Toggle && isKnown) ToggleSwitch(control, values, onCommand)
 				}
 			},
 		)
+		if (handle == null && isKnown && (control is Control.Dimmer || control is Control.Cover)) {
+			LevelControl(control, values, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp), onPreview = { preview = it }, onCommand = onCommand)
+		}
 		HorizontalDivider()
 	}
 }
@@ -300,6 +311,7 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 			OutlinedTextField(
 				host, { host = it }, Modifier.fillMaxWidth(),
 				label = { Text(stringResource(R.string.host)) }, singleLine = true,
+				placeholder = { Text(CcuConfig.EXAMPLE_HOST) },
 				keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
 			)
 			Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,7 +330,6 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 			OutlinedTextField(
 				password, { password = it }, Modifier.fillMaxWidth(), enabled = username.isNotBlank(),
 				label = { Text(stringResource(R.string.password)) }, singleLine = true,
-				supportingText = { Text(stringResource(R.string.login_hint)) },
 				visualTransformation = PasswordVisualTransformation(),
 				keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
 			)

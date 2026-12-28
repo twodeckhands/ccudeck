@@ -113,6 +113,7 @@ private fun CcuError.message(): Int = when (this) {
 	CcuError.BadResponse -> R.string.error_response
 	CcuError.Unreachable -> R.string.error_unreachable
 	CcuError.CommandRejected -> R.string.error_command
+	CcuError.NotConfigured -> R.string.error_not_configured
 }
 
 /** Categories that were never renamed carry a placeholder such as ${funcLight}. */

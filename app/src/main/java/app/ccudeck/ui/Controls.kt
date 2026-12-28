@@ -31,53 +31,71 @@ import app.ccudeck.data.HeatingMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-/** Compact on/off switch for the channel list. Covers and thermostats are operated on their own page. */
+/**
+ * Slider with a button at either end: off and on for dimmers, down and up for covers, which also get a stop button.
+ * Sends once, when the finger is lifted; [onPreview] reports the value under the finger, then null.
+ */
 @Composable
-fun ListSwitch(control: Control, values: Map<Int, DpValue>, onCommand: (Command) -> Unit) {
+fun LevelControl(control: Control, values: Map<Int, DpValue>, modifier: Modifier = Modifier, onPreview: (Float?) -> Unit, onCommand: (Command) -> Unit) {
+	val level: Datapoint
+	val set: (Double) -> Command
 	when (control) {
-		is Control.Toggle -> Switch(values[control.state.id]?.raw == "true", { onCommand(control.set(it)) })
-		is Control.Dimmer -> Switch(values.number(control.level) > 0, { onCommand(control.set(if (it) 1.0 else 0.0)) })
-		is Control.Cover, is Control.Thermostat -> Unit
+		is Control.Dimmer -> { level = control.level; set = control::set }
+		is Control.Cover -> { level = control.level; set = control::set }
+		is Control.Toggle, is Control.Thermostat -> return
+	}
+	val isCover = control is Control.Cover
+	val current = values.number(level).toFloat().coerceIn(0f, 1f)
+	var position by remember(current) { mutableStateOf(current) }
+	Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+		if (isCover) IconAction(R.drawable.ic_arrow_downward, R.string.down, { onCommand(set(0.0)) })
+		else IconAction(R.drawable.ic_light_off, R.string.off, { onCommand(set(0.0)) })
+		Slider(
+			position,
+			{
+				position = it
+				onPreview(it)
+			},
+			Modifier.weight(1f),
+			onValueChangeFinished = {
+				onPreview(null)
+				onCommand(set((position * 100).roundToInt() / 100.0))
+			},
+		)
+		if (isCover) IconAction(R.drawable.ic_arrow_upward, R.string.up, { onCommand(set(1.0)) })
+		else IconAction(R.drawable.ic_lightbulb, R.string.on, { onCommand(set(1.0)) })
+		if (control is Control.Cover && control.canStop) {
+			IconAction(R.drawable.ic_stop_circle, R.string.stop, { control.stop()?.let(onCommand) })
+		}
 	}
 }
 
+/** The value under the finger while a slider is moved, otherwise the real state. */
+@Composable
+fun ChannelView.primaryText(preview: Float?): String =
+	if (preview != null) "→ ${(preview * 100).roundToInt()}\u00A0%" else primary.resolve()
+
+@Composable
+fun ToggleSwitch(control: Control.Toggle, values: Map<Int, DpValue>, onCommand: (Command) -> Unit) =
+	Switch(values[control.state.id]?.raw == "true", { onCommand(control.set(it)) })
+
 @Composable
 fun ControlCard(control: Control, view: ChannelView, values: Map<Int, DpValue>, onCommand: (Command) -> Unit) {
+	var preview by remember { mutableStateOf<Float?>(null) }
 	Card(Modifier.fillMaxWidth().padding(16.dp)) {
 		Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
-				Text(view.primary.resolve(), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = view.tone.color())
-				ListSwitch(control, values, onCommand)
+				Text(view.primaryText(preview), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = view.tone.color())
+				if (control is Control.Toggle) ToggleSwitch(control, values, onCommand)
 			}
 			when (control) {
 				is Control.Toggle -> Unit
-				is Control.Dimmer -> LevelSlider(values.number(control.level)) { onCommand(control.set(it)) }
-				is Control.Cover -> {
-					Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-						FilledTonalButton({ onCommand(control.set(1.0)) }, Modifier.weight(1f)) { Text(stringResource(R.string.up)) }
-						if (control.canStop) {
-							OutlinedButton({ control.stop()?.let(onCommand) }, Modifier.weight(1f)) { Text(stringResource(R.string.stop)) }
-						}
-						FilledTonalButton({ onCommand(control.set(0.0)) }, Modifier.weight(1f)) { Text(stringResource(R.string.down)) }
-					}
-					LevelSlider(values.number(control.level)) { onCommand(control.set(it)) }
-				}
+				is Control.Dimmer, is Control.Cover -> LevelControl(control, values, onPreview = { preview = it }, onCommand = onCommand)
 				is Control.Thermostat -> ThermostatControls(control, values.number(control.target), onCommand)
 			}
 		}
 	}
 }
-
-/** Sends once, when the finger is lifted. */
-@Composable
-private fun LevelSlider(level: Double, onChange: (Double) -> Unit) {
-	var position by remember(level) { mutableStateOf(level.toFloat().coerceIn(0f, 1f)) }
-	Column {
-		Slider(position, { position = it }, onValueChangeFinished = { onChange((position * 100).roundToInt() / 100.0) })
-		Text("${(position * 100).roundToInt()}\u00A0%", style = MaterialTheme.typography.bodySmall)
-	}
-}
-
 @Composable
 private fun ThermostatControls(control: Control.Thermostat, target: Double, onCommand: (Command) -> Unit) {
 	val known = target >= Control.Thermostat.MIN
