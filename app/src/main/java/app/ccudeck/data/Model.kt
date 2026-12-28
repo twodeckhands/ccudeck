@@ -47,6 +47,8 @@ data class Channel(
 data class Category(val id: Int, val name: String, val channelIds: List<Int>)
 
 data class Inventory(val categories: List<Category>, val channels: Map<Int, Channel>) {
+	fun channelWith(datapointId: Int): Channel? = channels.values.firstOrNull { c -> c.datapoints.any { it.id == datapointId } }
+
 	fun channelsOf(categoryId: Int): List<Channel> =
 		categories.firstOrNull { it.id == categoryId }?.channelIds.orEmpty().mapNotNull { channels[it] }
 }

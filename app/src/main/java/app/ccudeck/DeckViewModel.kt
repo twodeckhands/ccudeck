@@ -12,6 +12,7 @@ import app.ccudeck.data.Datapoint
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.Inventory
 import app.ccudeck.data.Program
+import app.ccudeck.data.ReadBack
 import app.ccudeck.data.RegaClient
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.SettingsStore
@@ -57,6 +58,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private val orderVersion = MutableStateFlow(0)
 	private val refreshNow = Channel<Unit>(Channel.CONFLATED)
 	private val started = Channel<String>(Channel.BUFFERED)
+	private val readBacks = mutableMapOf<Int, Job>()
+	private var activePolls = 0
 	private val _showInternalPrograms = MutableStateFlow(app.settings.showInternalPrograms)
 
 	val state: StateFlow<DeckState> = _state.asStateFlow()
@@ -120,7 +123,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	}
 
 	/** Repeats the request until cancelled. Slows down while the CCU does not answer. */
-	private suspend fun poll(request: suspend () -> Unit) {
+	private suspend fun poll(request: suspend () -> Unit) = try {
+		activePolls++
 		var failures = 0
 		while (true) {
 			val usedConfig = config.value
@@ -138,6 +142,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			val pause = (interval shl failures.coerceAtMost(4)).coerceAtMost(maxOf(interval, MAX_BACKOFF_MS))
 			withTimeoutOrNull(pause) { refreshNow.receive() }
 		}
+	} finally {
+		activePolls--
 	}
 
 	fun send(command: Command) = execute {
@@ -146,16 +152,45 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			val old = s.values[command.datapointId] ?: return@update s
 			s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.literal)))
 		}
+		readBack(command)
+	}
+
+	/** Follows the device until it is done, for example until a cover has arrived. */
+	private fun readBack(command: Command) {
+		val channel = _state.value.inventory?.channelWith(command.datapointId) ?: return
+		readBacks.remove(channel.id)?.cancel()
+		readBacks[channel.id] = viewModelScope.launch {
+			val readBack = ReadBack(channel, command)
+			try {
+				for (pause in readBack.pauses) {
+					delay(pause)
+					// Nobody is looking any more.
+					if (activePolls == 0) return@launch
+					val fresh = app.client.values(readBack.datapointIds)
+					_state.update { it.copy(values = it.values + fresh) }
+					if (readBack.isDone(fresh)) return@launch
+				}
+			} catch (_: CcuException) {
+				// The regular refresh reports connection problems.
+			}
+		}
 	}
 
 	fun runProgram(program: Program) = execute {
 		app.client.runProgram(program.id)
 		started.trySend(program.name)
+		refreshSoon()
 	}
 
 	fun setProgramActive(program: Program, active: Boolean) = execute {
 		app.client.setProgramActive(program.id, active)
 		_state.update { s -> s.copy(programs = s.programs?.map { if (it.id == program.id) it.copy(isActive = active) else it }) }
+		refreshSoon()
+	}
+
+	private suspend fun refreshSoon() {
+		delay(1500)
+		refreshNow.trySend(Unit)
 	}
 
 	fun setShowInternalPrograms(show: Boolean) {
@@ -168,11 +203,6 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			_state.update { it.copy(commandError = null) }
 			try {
 				action()
-				// Read back what the device really did: soon, and again for slower ones.
-				delay(1500)
-				refreshNow.trySend(Unit)
-				delay(4000)
-				refreshNow.trySend(Unit)
 			} catch (e: CcuException) {
 				_state.update { it.copy(commandError = e.error) }
 			}

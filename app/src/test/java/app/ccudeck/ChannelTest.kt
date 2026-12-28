@@ -7,14 +7,17 @@ import app.ccudeck.data.DpValue
 import app.ccudeck.data.HeatingMode
 import app.ccudeck.data.IncompleteResponseException
 import app.ccudeck.data.Program
+import app.ccudeck.data.ReadBack
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.RegaScripts
 import app.ccudeck.data.RegaValue
 import app.ccudeck.data.displayNames
 import app.ccudeck.ui.ChannelPresenter
 import app.ccudeck.ui.ChannelView
+import app.ccudeck.ui.Slot
 import app.ccudeck.ui.Tone
 import app.ccudeck.ui.UiText
+import app.ccudeck.ui.dropSlot
 import app.ccudeck.ui.localTime
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -156,6 +159,35 @@ class ChannelTest {
 		assertTrue(control("DIMMER", "LEVEL|6|100%||W") is Control.Dimmer)
 		val cover = control("BLIND", "LEVEL|4|100%||W", "STOP|2|||W") as Control.Cover
 		assertEquals(Command(101, RegaValue.Flag(true), showImmediately = false), cover.stop())
+	}
+
+	@Test
+	fun `reading back ends when the device is done`() {
+		fun level(id: Int, value: String) = mapOf(id to DpValue(value, NOW))
+		val (classic) = channel("BLIND", "LEVEL|4|100%||W", "STOP|2|||W")
+		val up = ReadBack(classic, Command(100, RegaValue.Decimal(1.0), showImmediately = false))
+		assertEquals(false, up.isDone(level(100, "0.180000")))
+		assertEquals(true, up.isDone(level(100, "1.000000")))
+
+		val (hmip) = channel("SHUTTER_VIRTUAL_RECEIVER", "LEVEL|4|100%||W", "PROCESS|16||STABLE;NOT_STABLE|0")
+		val half = ReadBack(hmip, Command(100, RegaValue.Decimal(0.5), showImmediately = false))
+		assertTrue(101 in half.datapointIds)
+		assertEquals("not started yet", false, half.isDone(level(100, "0.0") + level(101, "0")))
+		assertEquals(false, half.isDone(level(100, "0.3") + level(101, "1")))
+		assertEquals("stopped at the wall switch", true, half.isDone(level(100, "0.4") + level(101, "0")))
+		assertTrue("a stop needs no long watch", ReadBack(classic, Command(101, RegaValue.Flag(true), false)).pauses.sum() < 10_000)
+	}
+
+	@Test
+	fun `dragged rows change places once and may skip several`() {
+		val rows = List(5) { Slot(it, it, it * 100f, 100f) }
+		assertNull(dropSlot(rows[1], 140f, rows))
+		assertEquals(2, dropSlot(rows[1], 160f, rows)?.key)
+		assertEquals(4, dropSlot(rows[1], 390f, rows)?.key)
+		assertEquals(0, dropSlot(rows[2], 10f, rows)?.key)
+		// Row 1 has just changed places with the higher row 2, which must not make it go back.
+		val after = listOf(Slot(2, 1, 100f, 160f), Slot(1, 2, 260f, 100f))
+		assertNull(dropSlot(after[1], 181f, after))
 	}
 
 	@Test

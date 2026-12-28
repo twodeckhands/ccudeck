@@ -67,8 +67,6 @@ import app.ccudeck.data.DpValue
 import app.ccudeck.data.displayNames
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -165,30 +163,30 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 			)
 		},
 	) { padding ->
-		// The padding keeps the self-scrolling zone clear of the system's swipe-home area, which would steal the finger.
 		val listState = rememberLazyListState()
-		val reorderState = rememberReorderableLazyListState(listState, scrollThresholdPadding = padding) { from, to ->
-			// Look items up by key: the list may also contain an error card.
-			val fromIndex = channels.indexOfFirst { it.id == from.key }
-			val toIndex = channels.indexOfFirst { it.id == to.key }
-			if (fromIndex >= 0 && toIndex >= 0) channels = channels.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+		// Channels have their number as key, unlike the error card.
+		val reorderState = rememberReorderState(listState, padding, isMovable = { it is Int }) { from, to ->
+			val toIndex = channels.indexOfFirst { it.id == to }
+			val moved = channels.first { it.id == from }
+			channels = (channels - moved).toMutableList().apply { add(toIndex, moved) }
 		}
-		LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+		LazyColumn(
+			if (isReordering) Modifier.fillMaxSize().reorderHandles(reorderState) else Modifier.fillMaxSize(),
+			state = listState, contentPadding = padding,
+		) {
 			(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
 			if (channels.isEmpty()) item(key = "empty") { Text(stringResource(R.string.empty_category), Modifier.padding(16.dp)) }
 			items(channels, key = { it.id }) { channel ->
-				ReorderableItem(reorderState, key = channel.id) { isDragging ->
+				Box(reorderable(reorderState, channel.id)) {
 					ChannelRow(
 						name = names[channel.id] ?: channel.name,
 						view = presenter.present(channel, state.values),
 						control = controls[channel.id],
 						values = state.values,
 						onCommand = viewModel::send,
-						elevated = isDragging,
-						modifier = if (isReordering) Modifier else Modifier.clickable { onOpen(channel.id) },
-						handle = if (!isReordering) null else {
-							{ Icon(painterResource(R.drawable.ic_drag_handle), stringResource(R.string.drag_handle), Modifier.draggableHandle().padding(12.dp)) }
-						},
+						isReordering = isReordering,
+						isDragged = channel.id == reorderState.draggedKey,
+						onOpen = { onOpen(channel.id) },
 					)
 				}
 			}
@@ -203,37 +201,55 @@ private fun ChannelRow(
 	control: Control?,
 	values: Map<Int, DpValue>,
 	onCommand: (Command) -> Unit,
-	elevated: Boolean,
-	modifier: Modifier,
-	handle: (@Composable () -> Unit)?,
+	isReordering: Boolean,
+	isDragged: Boolean,
+	onOpen: () -> Unit,
 ) {
 	val isKnown = view.primary != ChannelPresenter.NONE
+	val hasLevel = !isReordering && isKnown && (control is Control.Dimmer || control is Control.Cover)
 	var preview by remember { mutableStateOf<Float?>(null) }
-	Column {
-		ListItem(
-			modifier = modifier,
-			tonalElevation = if (elevated) 8.dp else 0.dp,
-			leadingContent = { Icon(painterResource(view.icon), null, tint = view.tone.color()) },
-			headlineContent = { Text(name) },
-			supportingContent = if (view.details.isEmpty()) null else {
-				{ Text(view.details.map { it.resolve() }.joinToString(" · ")) }
-			},
-			trailingContent = handle ?: {
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-					Text(
-						view.primaryText(preview),
-						Modifier.widthIn(max = 160.dp),
-						color = view.tone.color(),
-						style = MaterialTheme.typography.titleMedium,
-						fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
-						textAlign = TextAlign.End,
-					)
-					if (control is Control.Toggle && isKnown) ToggleSwitch(control, values, onCommand)
-				}
-			},
+	val icon = @Composable { Icon(painterResource(view.icon), null, tint = view.tone.color()) }
+	val details = view.details.map { it.resolve() }.joinToString(" · ")
+	val state = @Composable {
+		Text(
+			view.primaryText(preview),
+			Modifier.widthIn(max = 160.dp),
+			color = view.tone.color(),
+			style = MaterialTheme.typography.titleMedium,
+			fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
+			textAlign = TextAlign.End,
 		)
-		if (handle == null && isKnown && (control is Control.Dimmer || control is Control.Cover)) {
-			LevelControl(control, values, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp), onPreview = { preview = it }, onCommand = onCommand)
+	}
+	Column {
+		if (hasLevel) {
+			// Like a ListItem, but without its minimum height, which would push the slider away from the name.
+			Row(
+				Modifier.clickable(onClick = onOpen).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+				horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+			) {
+				icon()
+				Column(Modifier.weight(1f)) {
+					Text(name, style = MaterialTheme.typography.bodyLarge)
+					if (details.isNotEmpty()) Hint(details)
+				}
+				state()
+			}
+			LevelControl(control, values, Modifier.padding(horizontal = 8.dp).padding(bottom = 2.dp), onPreview = { preview = it }, onCommand = onCommand)
+		} else {
+			ListItem(
+				modifier = if (isReordering) Modifier else Modifier.clickable(onClick = onOpen),
+				tonalElevation = if (isDragged) 8.dp else 0.dp,
+				leadingContent = icon,
+				headlineContent = { Text(name) },
+				supportingContent = if (details.isEmpty()) null else { { Text(details) } },
+				trailingContent = {
+					if (isReordering) Icon(painterResource(R.drawable.ic_drag_handle), stringResource(R.string.drag_handle), Modifier.padding(12.dp))
+					else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+						state()
+						if (control is Control.Toggle && isKnown) ToggleSwitch(control, values, onCommand)
+					}
+				},
+			)
 		}
 		HorizontalDivider()
 	}
