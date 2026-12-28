@@ -3,6 +3,7 @@ package app.ccudeck.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -20,10 +21,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.ccudeck.DeckState
 import app.ccudeck.R
 
@@ -31,14 +39,17 @@ enum class Tab(val route: String, @param:DrawableRes val icon: Int, @param:Strin
 	Categories("categories", R.drawable.ic_category, R.string.categories),
 	Variables("variables", R.drawable.ic_data_object, R.string.variables, R.string.system_variables),
 	Programs("programs", R.drawable.ic_play_circle, R.string.programs),
-	Messages("messages", R.drawable.ic_notifications, R.string.messages),
 	Diagrams("diagrams", R.drawable.ic_show_chart, R.string.diagrams),
+	// At the end, where the badge has nothing next to it.
+	Messages("messages", R.drawable.ic_notifications, R.string.messages),
 }
 
 @Composable
-fun DeckBottomBar(current: Tab, messageCount: Int, onSelect: (Tab) -> Unit) {
+fun DeckBottomBar(current: Tab, messageCount: Int, onSelect: (Tab) -> Unit) = BoxWithConstraints {
+	val labels = Tab.entries.map { stringResource(it.label) }
+	val style = fittingStyle(labels, maxWidth / labels.size - 12.dp, MaterialTheme.typography.labelMedium)
 	NavigationBar {
-		for (tab in Tab.entries) {
+		for ((tab, label) in Tab.entries.zip(labels)) {
 			NavigationBarItem(
 				selected = tab == current,
 				onClick = { if (tab != current) onSelect(tab) },
@@ -47,9 +58,20 @@ fun DeckBottomBar(current: Tab, messageCount: Int, onSelect: (Tab) -> Unit) {
 						Icon(painterResource(tab.icon), null)
 					}
 				},
-				label = { Text(stringResource(tab.label)) },
+				label = { Text(label, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 			)
 		}
+	}
+}
+
+/** The style in the largest size that lets each of the texts fit into one line of the given width. */
+@Composable
+private fun fittingStyle(texts: List<String>, width: Dp, style: TextStyle): TextStyle {
+	val measurer = rememberTextMeasurer()
+	val maxWidth = with(LocalDensity.current) { width.toPx() }
+	return remember(texts, maxWidth, style, measurer) {
+		val smaller = (0..12).map { style.copy(fontSize = style.fontSize * (1 - it * 0.04f), letterSpacing = 0.sp) }
+		(listOf(style) + smaller).firstOrNull { size -> texts.all { measurer.measure(it, size, maxLines = 1).size.width <= maxWidth } } ?: smaller.last()
 	}
 }
 
