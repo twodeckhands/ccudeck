@@ -64,6 +64,10 @@ class SettingsStore(context: Context) {
 		_certificate.value = fingerprint
 	}
 
+	var showInternalPrograms: Boolean
+		get() = prefs.getBoolean("internal_programs", false)
+		set(value) = prefs.edit { putBoolean("internal_programs", value) }
+
 	fun order(categoryId: Int): List<Int> =
 		prefs.getString("order_$categoryId", null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
 

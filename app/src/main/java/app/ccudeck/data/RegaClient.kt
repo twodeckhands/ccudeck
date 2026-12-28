@@ -49,9 +49,16 @@ class RegaClient(private val settings: SettingsStore) {
 	suspend fun values(ids: Collection<Int>): Map<Int, DpValue> =
 		if (ids.isEmpty()) emptyMap() else parse { RegaParser.values(run(RegaScripts.values(ids))) }
 
-	suspend fun send(commands: List<Command>) {
-		val accepted = parse { RegaParser.acceptedCommands(run(RegaScripts.write(commands))) }
-		if (accepted != commands.size) throw CcuException(CcuError.CommandRejected)
+	suspend fun send(commands: List<Command>) = expectAccepted(commands.size, RegaScripts.write(commands))
+
+	suspend fun programs(): List<Program> = parse { RegaParser.programs(run(ProgramScripts.list)) }
+
+	suspend fun runProgram(id: Int) = expectAccepted(1, ProgramScripts.run(id))
+
+	suspend fun setProgramActive(id: Int, active: Boolean) = expectAccepted(1, ProgramScripts.setActive(id, active))
+
+	private suspend fun expectAccepted(count: Int, script: String) {
+		if (parse { RegaParser.acceptedCommands(run(script)) } != count) throw CcuException(CcuError.CommandRejected)
 	}
 
 	private suspend fun run(script: String): String = mutex.withLock {

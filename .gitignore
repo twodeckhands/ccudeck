@@ -18,7 +18,9 @@ captures/
 *.keystore
 keystore.properties
 
-# IDE
+# IDE and personal editor settings
+.vscode/
+*.code-workspace
 .idea/
 *.iml
 .DS_Store

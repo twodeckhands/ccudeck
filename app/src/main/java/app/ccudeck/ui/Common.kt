@@ -30,6 +30,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.ccudeck.R
 import app.ccudeck.data.CcuError
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.FormatStyle
+import java.util.Locale
 
 @Composable
 fun DeckTheme(content: @Composable () -> Unit) {
@@ -85,6 +90,19 @@ fun ErrorCard(error: CcuError, modifier: Modifier = Modifier, onRetry: (() -> Un
 		}
 	}
 }
+
+private val CCU_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+/** CCU timestamps in the user's own date format; anything unexpected is shown as it is. */
+fun localTime(ccuTime: String, locale: Locale): String = try {
+	LocalDateTime.parse(ccuTime, CCU_TIME)
+		.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
+} catch (_: DateTimeParseException) {
+	ccuTime
+}
+
+@Composable
+fun localTime(ccuTime: String): String = localTime(ccuTime, LocalConfiguration.current.locales[0])
 
 @StringRes
 private fun CcuError.message(): Int = when (this) {

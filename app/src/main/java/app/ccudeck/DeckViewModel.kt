@@ -11,6 +11,7 @@ import app.ccudeck.data.Command
 import app.ccudeck.data.Datapoint
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.Inventory
+import app.ccudeck.data.Program
 import app.ccudeck.data.RegaClient
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.SettingsStore
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +46,7 @@ data class DeckState(
 	/** Kept apart from [error], which the next successful refresh clears. */
 	val commandError: CcuError? = null,
 	val updatedAt: LocalTime? = null,
+	val programs: List<Program>? = null,
 )
 
 class DeckViewModel(application: Application) : AndroidViewModel(application) {
@@ -53,6 +56,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private var inventoryJob: Job? = null
 	private val orderVersion = MutableStateFlow(0)
 	private val refreshNow = Channel<Unit>(Channel.CONFLATED)
+	private val started = Channel<String>(Channel.BUFFERED)
+	private val _showInternalPrograms = MutableStateFlow(app.settings.showInternalPrograms)
 
 	val state: StateFlow<DeckState> = _state.asStateFlow()
 	val config: StateFlow<CcuConfig> = app.settings.config
@@ -60,6 +65,11 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 
 	/** Changes whenever a manual order was saved. */
 	val orderChanges: StateFlow<Int> = orderVersion.asStateFlow()
+
+	val showInternalPrograms: StateFlow<Boolean> = _showInternalPrograms.asStateFlow()
+
+	/** Names of programs that were just started. */
+	val startedPrograms = started.receiveAsFlow()
 
 	/** Uses the stored structure if there is one, so a normal app start does not burden the CCU. */
 	fun start() {
@@ -94,16 +104,28 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			.also { withContext(Dispatchers.IO) { cache.writeText(text) } }
 	}
 
-	/** Refreshes the given datapoints until cancelled. Slows down while the CCU does not answer. */
-	suspend fun poll(datapoints: List<Datapoint>) {
+	suspend fun pollValues(datapoints: List<Datapoint>) {
 		val ids = datapoints.map { it.id }.distinct()
 		if (ids.isEmpty()) return
+		poll {
+			val fresh = app.client.values(ids)
+			_state.update { it.copy(values = it.values + fresh) }
+		}
+	}
+
+	suspend fun pollPrograms() = poll {
+		val programs = app.client.programs()
+		_state.update { it.copy(programs = programs) }
+	}
+
+	/** Repeats the request until cancelled. Slows down while the CCU does not answer. */
+	private suspend fun poll(request: suspend () -> Unit) {
 		var failures = 0
 		while (true) {
 			val usedConfig = config.value
 			try {
-				val fresh = app.client.values(ids)
-				_state.update { it.copy(values = it.values + fresh, error = null, updatedAt = LocalTime.now()) }
+				request()
+				_state.update { it.copy(error = null, updatedAt = LocalTime.now()) }
 				failures = 0
 			} catch (e: CcuException) {
 				_state.update { it.copy(error = e.error) }
@@ -117,15 +139,34 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		}
 	}
 
-	fun send(command: Command) {
+	fun send(command: Command) = execute {
+		app.client.send(listOf(command))
+		if (command.showImmediately) _state.update { s ->
+			val old = s.values[command.datapointId] ?: return@update s
+			s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.literal)))
+		}
+	}
+
+	fun runProgram(program: Program) = execute {
+		app.client.runProgram(program.id)
+		started.trySend(program.name)
+	}
+
+	fun setProgramActive(program: Program, active: Boolean) = execute {
+		app.client.setProgramActive(program.id, active)
+		_state.update { s -> s.copy(programs = s.programs?.map { if (it.id == program.id) it.copy(isActive = active) else it }) }
+	}
+
+	fun setShowInternalPrograms(show: Boolean) {
+		app.settings.showInternalPrograms = show
+		_showInternalPrograms.value = show
+	}
+
+	private fun execute(action: suspend () -> Unit) {
 		viewModelScope.launch {
 			_state.update { it.copy(commandError = null) }
 			try {
-				app.client.send(listOf(command))
-				if (command.showImmediately) _state.update { s ->
-					val old = s.values[command.datapointId] ?: return@update s
-					s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.literal)))
-				}
+				action()
 				// Read back what the device really did: soon, and again for slower ones.
 				delay(1500)
 				refreshNow.trySend(Unit)

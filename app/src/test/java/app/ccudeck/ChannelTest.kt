@@ -6,6 +6,7 @@ import app.ccudeck.data.Control
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.HeatingMode
 import app.ccudeck.data.IncompleteResponseException
+import app.ccudeck.data.Program
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.RegaScripts
 import app.ccudeck.data.RegaValue
@@ -14,6 +15,7 @@ import app.ccudeck.ui.ChannelPresenter
 import app.ccudeck.ui.ChannelView
 import app.ccudeck.ui.Tone
 import app.ccudeck.ui.UiText
+import app.ccudeck.ui.localTime
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -172,6 +174,24 @@ class ChannelTest {
 		assertTrue("dom.GetObject(7); if (o) { if (o.State(true))" in script)
 		assertTrue("dom.GetObject(8); if (o) { if (o.State(0.350))" in script)
 		assertEquals(2, RegaParser.acceptedCommands("2\r\nEND\r\n$TRAILER"))
+	}
+
+	@Test
+	fun `programs with marks, line breaks and no run yet`() {
+		val programs = RegaParser.programs(
+			"G\t5\tevening\ttrue\ttrue\tfalse\t$NOW\tfirst\nsecond\tx\r\nG\t6\tCleanup\tfalse\ttrue\ttrue\t$NEVER\t\r\n" +
+				"G\t7\tAlarm\tfalse\tfalse\tfalse\t\t\r\nEND\r\n$TRAILER",
+		)
+		assertEquals(listOf("Alarm", "Cleanup", "evening"), programs.map { it.name })
+		assertEquals(listOf(true, true, false), programs.map { it.isInternal })
+		assertEquals(Program(5, "evening", "first\nsecond\tx", isActive = true, isInternal = false, lastRun = NOW), programs.last())
+		assertNull(programs[1].lastRun)
+	}
+
+	@Test
+	fun `times use the local format`() {
+		assertEquals("02.01.2026, 03:04", localTime(NOW, Locale.GERMANY))
+		assertEquals("soon", localTime("soon", Locale.GERMANY))
 	}
 
 	@Test

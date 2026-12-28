@@ -45,7 +45,9 @@ import app.ccudeck.ui.CategoriesScreen
 import app.ccudeck.ui.CategoryScreen
 import app.ccudeck.ui.ChannelScreen
 import app.ccudeck.ui.DeckTheme
+import app.ccudeck.ui.ProgramsScreen
 import app.ccudeck.ui.SettingsScreen
+import app.ccudeck.ui.Tab
 
 class MainActivity : ComponentActivity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,10 +68,18 @@ private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
 	val nav = rememberNavController()
 	LaunchedEffect(Unit) { viewModel.start() }
 	val idArgument = listOf(navArgument("id") { type = NavType.IntType })
-	NavHost(nav, startDestination = "categories") {
-		composable("categories") {
-			CategoriesScreen(viewModel, onOpen = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") })
+	val openTab = { tab: Tab ->
+		nav.navigate(tab.route) {
+			popUpTo(Tab.Categories.route) { saveState = true }
+			launchSingleTop = true
+			restoreState = true
 		}
+	}
+	NavHost(nav, startDestination = Tab.Categories.route) {
+		composable(Tab.Categories.route) {
+			CategoriesScreen(viewModel, onOpen = { nav.navigate("category/$it") }, onTab = openTab, onSettings = { nav.navigate("settings") })
+		}
+		composable(Tab.Programs.route) { ProgramsScreen(viewModel, onTab = openTab, onSettings = { nav.navigate("settings") }) }
 		composable("category/{id}", idArgument) { entry ->
 			CategoryScreen(viewModel, entry.arguments!!.getInt("id"), onOpen = { nav.navigate("channel/$it") }, onBack = nav::navigateUp)
 		}

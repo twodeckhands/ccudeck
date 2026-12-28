@@ -90,6 +90,24 @@ object RegaParser {
 		return Inventory(categories.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }), channels)
 	}
 
+	fun programs(response: String): List<Program> {
+		val records = mutableListOf<String>()
+		for (line in payload(response)) {
+			if (PROGRAM_START.containsMatchIn(line)) records += line
+			else if (records.isNotEmpty()) records[records.lastIndex] += "\n" + line
+		}
+		return records.map { it.split('\t', limit = 8) }.filter { it.size == 8 }.map { f ->
+			Program(
+				id = f[1].toInt(),
+				name = f[2],
+				description = f[7].trim(),
+				isActive = f[3] == "true",
+				isInternal = f[4] == "false" || f[5] == "true",
+				lastRun = f[6].takeUnless { it.isBlank() || it.startsWith("1970") },
+			)
+		}.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+	}
+
 	fun acceptedCommands(response: String): Int = payload(response).firstOrNull()?.trim()?.toIntOrNull() ?: 0
 
 	fun values(response: String): Map<Int, DpValue> {
@@ -106,5 +124,6 @@ object RegaParser {
 		}.toMap()
 	}
 
+	private val PROGRAM_START = Regex("""^G\t\d+\t""")
 	private val RECORD_START = Regex("""^\d+\t""")
 }

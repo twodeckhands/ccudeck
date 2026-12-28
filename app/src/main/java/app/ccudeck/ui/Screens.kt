@@ -62,7 +62,6 @@ import app.ccudeck.DeckViewModel
 import app.ccudeck.R
 import app.ccudeck.data.Command
 import app.ccudeck.data.Control
-import app.ccudeck.data.Datapoint
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.displayNames
 import java.time.format.DateTimeFormatter
@@ -72,7 +71,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onSettings: () -> Unit) {
+fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
 	val state by viewModel.state.collectAsStateWithLifecycle()
 	Scaffold(
 		topBar = {
@@ -84,6 +83,7 @@ fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onSettings
 				},
 			)
 		},
+		bottomBar = { DeckBottomBar(Tab.Categories, onTab) },
 	) { padding ->
 		val inventory = state.inventory
 		when {
@@ -126,7 +126,8 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 	val names = remember(sorted) { displayNames(sorted) }
 	val controls = remember(sorted) { sorted.associate { it.id to Control.of(it) } }
 
-	PollWhileVisible(viewModel, remember(sorted) { sorted.flatMap { it.listDatapoints } })
+	val polled = remember(sorted) { sorted.flatMap { it.listDatapoints } }
+	PollWhileVisible(viewModel, polled) { viewModel.pollValues(polled) }
 
 	val listState = rememberLazyListState()
 	val reorderState = rememberReorderableLazyListState(listState) { from, to ->
@@ -236,7 +237,7 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 	val readable = remember(channel) { channel.datapoints.filter { it.isReadable } }
 	val control = remember(channel) { Control.of(channel) }
 	val presenter = rememberPresenter()
-	PollWhileVisible(viewModel, readable)
+	PollWhileVisible(viewModel, readable) { viewModel.pollValues(readable) }
 
 	Scaffold(
 		topBar = {
@@ -260,7 +261,7 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 					headlineContent = { Text(dp.name) },
 					supportingContent = {
 						Text(
-							if (value?.wasReceived == true) stringResource(R.string.value_time, value.timestamp)
+							if (value?.wasReceived == true) stringResource(R.string.value_time, localTime(value.timestamp))
 							else stringResource(R.string.never_received),
 						)
 					},
@@ -383,9 +384,9 @@ private fun Centered(padding: PaddingValues, content: @Composable () -> Unit) {
 
 /** Polls only while the screen is really in front of the user. */
 @Composable
-private fun PollWhileVisible(viewModel: DeckViewModel, datapoints: List<Datapoint>) {
+fun PollWhileVisible(viewModel: DeckViewModel, key: Any, poll: suspend () -> Unit) {
 	val lifecycle = LocalLifecycleOwner.current.lifecycle
-	LaunchedEffect(viewModel, datapoints, lifecycle) {
-		lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.poll(datapoints) }
+	LaunchedEffect(viewModel, key, lifecycle) {
+		lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { poll() }
 	}
 }
