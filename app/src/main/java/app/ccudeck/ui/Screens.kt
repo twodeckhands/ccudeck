@@ -1,5 +1,9 @@
 package app.ccudeck.ui
 
+import android.app.LocaleManager
+import android.os.Build
+import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -40,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -54,7 +60,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.ccudeck.DeckViewModel
 import app.ccudeck.R
+import app.ccudeck.data.Command
+import app.ccudeck.data.Control
 import app.ccudeck.data.Datapoint
+import app.ccudeck.data.DpValue
 import app.ccudeck.data.displayNames
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -115,6 +124,7 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 	var isReordering by rememberSaveable { mutableStateOf(false) }
 	val presenter = rememberPresenter()
 	val names = remember(sorted) { displayNames(sorted) }
+	val controls = remember(sorted) { sorted.associate { it.id to Control.of(it) } }
 
 	PollWhileVisible(viewModel, remember(sorted) { sorted.flatMap { it.listDatapoints } })
 
@@ -157,13 +167,16 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 		},
 	) { padding ->
 		LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
-			state.error?.let { item(key = "error") { ErrorCard(it) } }
+			(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
 			if (channels.isEmpty()) item(key = "empty") { Text(stringResource(R.string.empty_category), Modifier.padding(16.dp)) }
 			items(channels, key = { it.id }) { channel ->
 				ReorderableItem(reorderState, key = channel.id) { isDragging ->
 					ChannelRow(
 						name = names[channel.id] ?: channel.name,
 						view = presenter.present(channel, state.values),
+						control = controls[channel.id],
+						values = state.values,
+						onCommand = viewModel::send,
 						elevated = isDragging,
 						modifier = if (isReordering) Modifier else Modifier.clickable { onOpen(channel.id) },
 						handle = if (!isReordering) null else {
@@ -177,7 +190,16 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 }
 
 @Composable
-private fun ChannelRow(name: String, view: ChannelView, elevated: Boolean, modifier: Modifier, handle: (@Composable () -> Unit)?) {
+private fun ChannelRow(
+	name: String,
+	view: ChannelView,
+	control: Control?,
+	values: Map<Int, DpValue>,
+	onCommand: (Command) -> Unit,
+	elevated: Boolean,
+	modifier: Modifier,
+	handle: (@Composable () -> Unit)?,
+) {
 	Column {
 		ListItem(
 			modifier = modifier,
@@ -188,14 +210,17 @@ private fun ChannelRow(name: String, view: ChannelView, elevated: Boolean, modif
 				{ Text(view.details.map { it.resolve() }.joinToString(" · ")) }
 			},
 			trailingContent = handle ?: {
-				Text(
-					view.primary.resolve(),
-					Modifier.widthIn(max = 160.dp),
-					color = view.tone.color(),
-					style = MaterialTheme.typography.titleMedium,
-					fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
-					textAlign = TextAlign.End,
-				)
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+					Text(
+						view.primary.resolve(),
+						Modifier.widthIn(max = 160.dp),
+						color = view.tone.color(),
+						style = MaterialTheme.typography.titleMedium,
+						fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
+						textAlign = TextAlign.End,
+					)
+					if (control != null && view.primary != ChannelPresenter.NONE) ListSwitch(control, values, onCommand)
+				}
 			},
 		)
 		HorizontalDivider()
@@ -209,6 +234,7 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 	val state by viewModel.state.collectAsStateWithLifecycle()
 	val channel = state.inventory?.channels?.get(channelId) ?: return
 	val readable = remember(channel) { channel.datapoints.filter { it.isReadable } }
+	val control = remember(channel) { Control.of(channel) }
 	val presenter = rememberPresenter()
 	PollWhileVisible(viewModel, readable)
 
@@ -226,7 +252,8 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 		},
 	) { padding ->
 		LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-			state.error?.let { item { ErrorCard(it) } }
+			(state.commandError ?: state.error)?.let { item { ErrorCard(it) } }
+			if (control != null) item { ControlCard(control, presenter.present(channel, state.values), state.values, viewModel::send) }
 			items(readable, key = { it.id }) { dp ->
 				val value = state.values[dp.id]
 				ListItem(
@@ -284,6 +311,7 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 			OutlinedTextField(
 				username, { username = it }, Modifier.fillMaxWidth(),
 				label = { Text(stringResource(R.string.username)) }, singleLine = true,
+				supportingText = { Text(stringResource(R.string.username_hint)) },
 				keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
 			)
 			OutlinedTextField(
@@ -298,6 +326,7 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 				Slider(refresh.toFloat(), { refresh = (it / 5).toInt() * 5 }, valueRange = 5f..60f, steps = 10)
 				Hint(stringResource(R.string.refresh_hint))
 			}
+			if (Build.VERSION.SDK_INT >= 33) LanguageChoice()
 			certificate?.let {
 				Column {
 					Text(stringResource(R.string.certificate))
@@ -317,6 +346,26 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 				modifier = Modifier.fillMaxWidth(),
 				enabled = host.isNotBlank(),
 			) { Text(stringResource(R.string.save)) }
+		}
+	}
+}
+
+/** Uses Android's own per-app language, so it stays in step with the system settings. */
+@RequiresApi(33)
+@Composable
+private fun LanguageChoice() {
+	val manager = LocalContext.current.getSystemService(LocaleManager::class.java)
+	val current = manager.applicationLocales.takeUnless { it.isEmpty }?.get(0)?.language
+	Column {
+		Text(stringResource(R.string.language))
+		Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			for ((tag, label) in listOf(null to stringResource(R.string.language_system), "de" to "Deutsch", "en" to "English")) {
+				FilterChip(
+					selected = current == tag,
+					onClick = { manager.applicationLocales = LocaleList.forLanguageTags(tag.orEmpty()) },
+					label = { Text(label) },
+				)
+			}
 		}
 	}
 }

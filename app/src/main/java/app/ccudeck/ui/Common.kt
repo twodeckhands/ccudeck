@@ -94,6 +94,7 @@ private fun CcuError.message(): Int = when (this) {
 	CcuError.CertificateChanged -> R.string.error_certificate
 	CcuError.BadResponse -> R.string.error_response
 	CcuError.Unreachable -> R.string.error_unreachable
+	CcuError.CommandRejected -> R.string.error_command
 }
 
 /** Categories that were never renamed carry a placeholder such as ${funcLight}. */

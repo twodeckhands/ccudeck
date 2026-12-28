@@ -19,7 +19,7 @@
     <string name="permission_settings">Open app settings</string>
     <string name="error_host">The CCU was not found under this name. Try its IP address in the settings.</string>
     <string name="error_timeout">The CCU does not answer. Are you on your home network or connected by VPN?</string>
-    <string name="error_login">The CCU requires a valid login. Please check the settings.</string>
+    <string name="error_login">The CCU requires a valid login. Please check user name (upper and lower case matter) and password in the settings.</string>
     <string name="error_certificate">The CCU shows a different certificate than before. If you did not expect this, do not log in. Otherwise reset it in the settings.</string>
     <string name="error_response">The CCU sent an unexpected or incomplete answer.</string>
     <string name="error_unreachable">No connection to the CCU.</string>
@@ -86,6 +86,13 @@
     <string name="func_button">Buttons</string>
     <string name="func_central">Central</string>
     <string name="func_energy">Energy management</string>
+    <string name="up">Up</string>
+    <string name="stop">Stop</string>
+    <string name="down">Down</string>
+    <string name="error_command">The CCU did not accept the command.</string>
+    <string name="username_hint">Upper and lower case must match exactly, unlike on the CCU website.</string>
+    <string name="language">Language</string>
+    <string name="language_system">System</string>
     <plurals name="channel_count">
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>

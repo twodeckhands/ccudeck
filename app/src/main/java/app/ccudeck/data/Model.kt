@@ -19,6 +19,7 @@ data class Datapoint(
 	val enumValues: List<String>,
 ) {
 	val isReadable get() = operations and 1 != 0
+	val isWritable get() = operations and 2 != 0
 }
 
 data class Channel(

@@ -30,6 +30,13 @@ object RegaScripts {
 		WriteLine("END");
 	""".trimIndent()
 
+	/** Sends the commands and reports how many the CCU accepted. */
+	fun write(commands: List<Command>): String = buildString {
+		append("object o; integer n = 0;\n")
+		for (c in commands) append("o = dom.GetObject(${c.datapointId}); if (o) { if (o.State(${c.value.literal})) { n = n + 1; } }\n")
+		append("WriteLine(n);\nWriteLine(\"END\");")
+	}
+
 	/** One request for all given datapoints. */
 	fun values(ids: Collection<Int>): String = """
 		string T = "\t"; string i; object o;
@@ -82,6 +89,8 @@ object RegaParser {
 		}
 		return Inventory(categories.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }), channels)
 	}
+
+	fun acceptedCommands(response: String): Int = payload(response).firstOrNull()?.trim()?.toIntOrNull() ?: 0
 
 	fun values(response: String): Map<Int, DpValue> {
 		// A text variable may itself contain line breaks: glue such lines back together.

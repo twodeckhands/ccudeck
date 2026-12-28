@@ -1,9 +1,14 @@
 package app.ccudeck
 
 import app.ccudeck.data.Channel
+import app.ccudeck.data.Command
+import app.ccudeck.data.Control
 import app.ccudeck.data.DpValue
+import app.ccudeck.data.HeatingMode
 import app.ccudeck.data.IncompleteResponseException
 import app.ccudeck.data.RegaParser
+import app.ccudeck.data.RegaScripts
+import app.ccudeck.data.RegaValue
 import app.ccudeck.data.displayNames
 import app.ccudeck.ui.ChannelPresenter
 import app.ccudeck.ui.ChannelView
@@ -11,6 +16,7 @@ import app.ccudeck.ui.Tone
 import app.ccudeck.ui.UiText
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,7 +36,7 @@ class ChannelTest {
 			append("F\t1\tTest\t10\r\nC\t10\tDemo\tABC0000001:1\t$type\tDEMO-DEVICE\tDemo device\r\n")
 			fields.forEachIndexed { i, f ->
 				val name = if (f[0].startsWith("$")) f[0].drop(1) else "HmIP-RF.ABC0000001:1.${f[0]}"
-				append("P\t${100 + i}\t10\t$name\t${f[1]}\t5\t${f[2]}\t${f[3]}\r\n")
+				append("P\t${100 + i}\t10\t$name\t${f[1]}\t${if (f[4] == "W") 7 else 5}\t${f[2]}\t${f[3]}\r\n")
 			}
 			append("END\r\n$TRAILER")
 		}
@@ -136,6 +142,36 @@ class ChannelTest {
 	fun `attached system variables are listed`() {
 		val view = present("SWITCH", "STATE|2|||true", "\$Fan auto|2|||false")
 		assertEquals(listOf(res(R.string.labelled, "Fan auto", res(R.string.no))), view.details)
+	}
+
+	private fun control(type: String, vararg rows: String) = Control.of(channel(type, *rows).first)
+
+	@Test
+	fun `controls follow the writable datapoints`() {
+		assertEquals(Command(100, RegaValue.Flag(true)), (control("SWITCH_VIRTUAL_RECEIVER", "STATE|2|||W") as Control.Toggle).set(true))
+		assertNull(control("SWITCH_TRANSMITTER", "STATE|2|||true"))
+		assertNull(control("SHUTTER_CONTACT", "STATE|2|||true"))
+		assertTrue(control("DIMMER", "LEVEL|6|100%||W") is Control.Dimmer)
+		val cover = control("BLIND", "LEVEL|4|100%||W", "STOP|2|||W") as Control.Cover
+		assertEquals(Command(101, RegaValue.Flag(true), showImmediately = false), cover.stop())
+	}
+
+	@Test
+	fun `heating mode uses the datapoints of the device generation`() {
+		val classic = control("THERMALCONTROL_TRANSMIT", "SET_TEMPERATURE|4|||W", "CONTROL_MODE|16|||0", "MANU_MODE|4|||W") as Control.Thermostat
+		assertEquals(Command(102, RegaValue.Decimal(21.5), false), classic.mode(HeatingMode.Manual, 21.5))
+		assertNull("CONTROL_MODE is read-only here", classic.mode(HeatingMode.Auto, 21.5))
+		val hmip = control("HEATING_CLIMATECONTROL_TRANSCEIVER", "SET_POINT_TEMPERATURE|4|||W", "CONTROL_MODE|16|||W") as Control.Thermostat
+		assertEquals(Command(101, RegaValue.Whole(1), false), hmip.mode(HeatingMode.Manual, 21.5))
+		assertEquals(Control.Thermostat.MAX, (hmip.set(99.0).value as RegaValue.Decimal).value, 0.0)
+	}
+
+	@Test
+	fun `write script contains plain literals`() {
+		val script = RegaScripts.write(listOf(Command(7, RegaValue.Flag(true)), Command(8, RegaValue.Decimal(0.35))))
+		assertTrue("dom.GetObject(7); if (o) { if (o.State(true))" in script)
+		assertTrue("dom.GetObject(8); if (o) { if (o.State(0.350))" in script)
+		assertEquals(2, RegaParser.acceptedCommands("2\r\nEND\r\n$TRAILER"))
 	}
 
 	@Test

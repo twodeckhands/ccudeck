@@ -6,7 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.ccudeck.data.CcuConfig
 import app.ccudeck.data.CcuError
 import app.ccudeck.data.CcuException
-import app.ccudeck.data.Channel
+import app.ccudeck.data.Channel as CcuChannel
+import app.ccudeck.data.Command
 import app.ccudeck.data.Datapoint
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.Inventory
@@ -19,13 +20,16 @@ import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DeckApplication : Application() {
 	val settings by lazy { SettingsStore(this) }
@@ -37,6 +41,8 @@ data class DeckState(
 	val values: Map<Int, DpValue> = emptyMap(),
 	val isLoadingInventory: Boolean = false,
 	val error: CcuError? = null,
+	/** Kept apart from [error], which the next successful refresh clears. */
+	val commandError: CcuError? = null,
 	val updatedAt: LocalTime? = null,
 )
 
@@ -46,6 +52,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private val _state = MutableStateFlow(DeckState())
 	private var inventoryJob: Job? = null
 	private val orderVersion = MutableStateFlow(0)
+	private val refreshNow = Channel<Unit>(Channel.CONFLATED)
 
 	val state: StateFlow<DeckState> = _state.asStateFlow()
 	val config: StateFlow<CcuConfig> = app.settings.config
@@ -93,6 +100,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		if (ids.isEmpty()) return
 		var failures = 0
 		while (true) {
+			val usedConfig = config.value
 			try {
 				val fresh = app.client.values(ids)
 				_state.update { it.copy(values = it.values + fresh, error = null, updatedAt = LocalTime.now()) }
@@ -100,16 +108,39 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			} catch (e: CcuException) {
 				_state.update { it.copy(error = e.error) }
 				failures++
+				// Repeating a rejected login is pointless and looks like an attack: wait for new settings.
+				if (e.error == CcuError.LoginRequired) config.first { it != usedConfig }
 			}
 			val interval = config.value.refreshSeconds * 1000L
-			delay((interval shl failures.coerceAtMost(4)).coerceAtMost(maxOf(interval, MAX_BACKOFF_MS)))
+			val pause = (interval shl failures.coerceAtMost(4)).coerceAtMost(maxOf(interval, MAX_BACKOFF_MS))
+			withTimeoutOrNull(pause) { refreshNow.receive() }
 		}
 	}
 
-	fun sortedChannels(inventory: Inventory, categoryId: Int): List<Channel> {
+	fun send(command: Command) {
+		viewModelScope.launch {
+			_state.update { it.copy(commandError = null) }
+			try {
+				app.client.send(listOf(command))
+				if (command.showImmediately) _state.update { s ->
+					val old = s.values[command.datapointId] ?: return@update s
+					s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.literal)))
+				}
+				// Read back what the device really did: soon, and again for slower ones.
+				delay(1500)
+				refreshNow.trySend(Unit)
+				delay(4000)
+				refreshNow.trySend(Unit)
+			} catch (e: CcuException) {
+				_state.update { it.copy(commandError = e.error) }
+			}
+		}
+	}
+
+	fun sortedChannels(inventory: Inventory, categoryId: Int): List<CcuChannel> {
 		val position = app.settings.order(categoryId).withIndex().associate { (index, id) -> id to index }
 		return inventory.channelsOf(categoryId)
-			.sortedWith(compareBy<Channel> { position[it.id] ?: Int.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+			.sortedWith(compareBy<CcuChannel> { position[it.id] ?: Int.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 	}
 
 	/** An empty list returns to sorting by name. */

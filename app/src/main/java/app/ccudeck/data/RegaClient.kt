@@ -20,7 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable }
+enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable, CommandRejected }
 
 class CcuException(val error: CcuError, cause: Throwable? = null) : Exception(error.name, cause)
 
@@ -31,6 +31,8 @@ class RegaClient(private val settings: SettingsStore) {
 		.connectTimeout(5, TimeUnit.SECONDS)
 		.readTimeout(30, TimeUnit.SECONDS)
 		.followRedirects(false)
+		// A command must never be sent twice behind the user's back.
+		.retryOnConnectionFailure(false)
 		.build()
 	private val tls by lazy {
 		val trust = FirstUseTrustManager(settings)
@@ -46,6 +48,11 @@ class RegaClient(private val settings: SettingsStore) {
 
 	suspend fun values(ids: Collection<Int>): Map<Int, DpValue> =
 		if (ids.isEmpty()) emptyMap() else parse { RegaParser.values(run(RegaScripts.values(ids))) }
+
+	suspend fun send(commands: List<Command>) {
+		val accepted = parse { RegaParser.acceptedCommands(run(RegaScripts.write(commands))) }
+		if (accepted != commands.size) throw CcuException(CcuError.CommandRejected)
+	}
 
 	private suspend fun run(script: String): String = mutex.withLock {
 		withContext(Dispatchers.IO) { execute(settings.config.value, script) }

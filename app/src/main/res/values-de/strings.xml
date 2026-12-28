@@ -18,7 +18,7 @@
     <string name="permission_settings">App-Einstellungen öffnen</string>
     <string name="error_host">Die CCU wurde unter diesem Namen nicht gefunden. Versuche es in den Einstellungen mit der IP-Adresse.</string>
     <string name="error_timeout">Die CCU antwortet nicht. Bist du im Heimnetz oder per VPN verbunden?</string>
-    <string name="error_login">Die CCU verlangt eine gültige Anmeldung. Bitte prüfe die Einstellungen.</string>
+    <string name="error_login">Die CCU verlangt eine gültige Anmeldung. Bitte prüfe in den Einstellungen Benutzername (Groß-/Kleinschreibung beachten) und Passwort.</string>
     <string name="error_certificate">Die CCU zeigt ein anderes Zertifikat als bisher. Falls du das nicht erwartest, melde dich nicht an. Andernfalls setze es in den Einstellungen zurück.</string>
     <string name="error_response">Die CCU hat unerwartet oder unvollständig geantwortet.</string>
     <string name="error_unreachable">Keine Verbindung zur CCU.</string>
@@ -85,6 +85,13 @@
     <string name="func_button">Taster</string>
     <string name="func_central">Zentrale</string>
     <string name="func_energy">Energiemanagement</string>
+    <string name="up">Auf</string>
+    <string name="stop">Stopp</string>
+    <string name="down">Ab</string>
+    <string name="error_command">Die CCU hat den Befehl nicht angenommen.</string>
+    <string name="username_hint">Groß- und Kleinschreibung muss genau stimmen, anders als auf der CCU-Webseite.</string>
+    <string name="language">Sprache</string>
+    <string name="language_system">System</string>
     <plurals name="channel_count">
         <item quantity="one">%1$d Kanal</item>
         <item quantity="other">%1$d Kanäle</item>
