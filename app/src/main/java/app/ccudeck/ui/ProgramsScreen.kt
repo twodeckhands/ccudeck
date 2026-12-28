@@ -36,6 +36,8 @@ import app.ccudeck.DeckViewModel
 import app.ccudeck.R
 import app.ccudeck.data.Program
 
+private const val ORDER = "programs"
+
 @Composable
 fun ProgramsScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
 	val state by viewModel.state.collectAsStateWithLifecycle()
@@ -44,18 +46,26 @@ fun ProgramsScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: (
 	val snackbar = remember { SnackbarHostState() }
 	val resources = LocalResources.current
 
-	PollWhileVisible(viewModel, Unit) { viewModel.pollPrograms() }
+	val orderChanges by viewModel.orderChanges.collectAsStateWithLifecycle()
+	val sorted = remember(state.programs, orderChanges) { state.programs?.let { viewModel.inOrder(ORDER, it, Program::id, Program::name) } }
+	val internalIds = remember(sorted) { sorted.orEmpty().filter { it.isInternal }.map { it.id }.toSet() }
+	val editor = rememberOrderEditor(viewModel, ORDER)
+
+	if (!editor.isActive) PollWhileVisible(viewModel, Unit) { viewModel.pollPrograms() }
 	LaunchedEffect(viewModel) {
 		viewModel.startedPrograms.collect { snackbar.showSnackbar(resources.getString(R.string.program_started, it)) }
 	}
 
-	TabScreen(Tab.Programs, state, onTab, onSettings, snackbarHost = { SnackbarHost(snackbar) }) {
-		state.programs?.let { all ->
+	TabScreen(
+		Tab.Programs, state, onTab, onSettings, editor, sorted.orEmpty().map { it.id }, group = { it in internalIds },
+		snackbarHost = { SnackbarHost(snackbar) },
+	) { reorder ->
+		sorted?.let { all ->
 			entriesWithInternal(
-				all, Program::isInternal, Program::id, R.string.show_internal, R.string.internal_header,
+				editor.arrange(all, Program::id), Program::isInternal, Program::id, reorder, R.string.show_internal, R.string.internal_header,
 				showInternal, viewModel::setShowInternalPrograms,
-			) { program ->
-				ProgramRow(program, onOpen = { openId = program.id }, onRun = { viewModel.runProgram(program) })
+			) { program, isDragged ->
+				ProgramRow(program, editor.isActive, isDragged, onOpen = { openId = program.id }, onRun = { viewModel.runProgram(program) })
 			}
 		}
 	}
@@ -73,9 +83,10 @@ fun ProgramsScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: (
 }
 
 @Composable
-private fun ProgramRow(program: Program, onOpen: () -> Unit, onRun: () -> Unit) {
+private fun ProgramRow(program: Program, isReordering: Boolean, isDragged: Boolean, onOpen: () -> Unit, onRun: () -> Unit) {
 	ListItem(
-		modifier = Modifier.clickable(onClick = onOpen),
+		modifier = if (isReordering) Modifier else Modifier.clickable(onClick = onOpen),
+		tonalElevation = if (isDragged) 8.dp else 0.dp,
 		headlineContent = { Text(program.name) },
 		supportingContent = {
 			val parts = listOfNotNull(
@@ -85,7 +96,8 @@ private fun ProgramRow(program: Program, onOpen: () -> Unit, onRun: () -> Unit) 
 			Text(parts.joinToString(" · "))
 		},
 		trailingContent = {
-			FilledTonalIconButton(onRun) {
+			if (isReordering) DragHandle()
+			else FilledTonalIconButton(onRun) {
 				Icon(painterResource(R.drawable.ic_play_arrow), stringResource(R.string.run_program, program.name))
 			}
 		},

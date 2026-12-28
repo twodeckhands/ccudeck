@@ -1,14 +1,22 @@
 package app.ccudeck.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -16,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -23,8 +32,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.ccudeck.DeckViewModel
+import app.ccudeck.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -50,7 +63,8 @@ fun dropSlot(dragged: Slot, top: Float, rows: List<Slot>): Slot? =
 class ReorderState(
 	private val list: LazyListState,
 	private val scope: CoroutineScope,
-	private val isMovable: (key: Any) -> Boolean,
+	/** Rows only change places within their group; rows without one stay where they are. */
+	private val group: (key: Any) -> Any?,
 	private val onMove: (from: Any, to: Any) -> Unit,
 ) {
 	private var dragged by mutableStateOf<Slot?>(null)
@@ -74,7 +88,7 @@ class ReorderState(
 	}
 
 	private fun slots(): List<Slot> = list.layoutInfo.run {
-		visibleItemsInfo.filter { isMovable(it.key) }
+		visibleItemsInfo.filter { group(it.key) != null }
 			.map { Slot(it.key, it.index, (it.offset - viewportStartOffset).toFloat(), it.size.toFloat()) }
 	}
 
@@ -126,7 +140,8 @@ class ReorderState(
 			val known = dragged ?: return@withFrameNanos
 			val current = rows.firstOrNull { it.key == known.key } ?: known
 			dragged = current
-			val target = dropSlot(current, finger - grip, rows) ?: return@withFrameNanos
+			val others = rows.filter { group(it.key) == group(current.key) }
+			val target = dropSlot(current, finger - grip, others) ?: return@withFrameNanos
 			val first = list.firstVisibleItemIndex
 			// The list keeps its first row in view; without this it would run after that row.
 			if (current.index == first || target.index == first) list.requestScrollToItem(first, list.firstVisibleItemScrollOffset)
@@ -140,12 +155,13 @@ class ReorderState(
 fun rememberReorderState(
 	list: LazyListState,
 	padding: PaddingValues,
-	isMovable: (key: Any) -> Boolean,
+	group: (key: Any) -> Any?,
 	onMove: (from: Any, to: Any) -> Unit,
 ): ReorderState {
 	val scope = rememberCoroutineScope()
+	val currentGroup by rememberUpdatedState(group)
 	val currentOnMove by rememberUpdatedState(onMove)
-	val state = remember(list) { ReorderState(list, scope, isMovable) { from, to -> currentOnMove(from, to) } }
+	val state = remember(list) { ReorderState(list, scope, { currentGroup(it) }) { from, to -> currentOnMove(from, to) } }
 	val density = LocalDensity.current
 	LaunchedEffect(state, state.draggedKey) {
 		if (state.draggedKey != null) with(density) {
@@ -177,6 +193,70 @@ fun Modifier.reorderHandles(state: ReorderState): Modifier = pointerInput(state)
 		}
 	}
 }
+
+/** The order of a list while the user is changing it. */
+@Stable
+class OrderEditor(private val ids: MutableState<List<Int>?>, private val save: (List<Int>) -> Unit) {
+	val isActive get() = ids.value != null
+
+	fun start(current: List<Int>) {
+		ids.value = current
+	}
+
+	fun move(from: Int, to: Int) {
+		ids.value = ids.value?.let { old -> (old - from).toMutableList().apply { add(old.indexOf(to), from) } }
+	}
+
+	fun finish(previous: List<Int>) {
+		ids.value?.takeIf { it != previous }?.let(save)
+		ids.value = null
+	}
+
+	fun sortByName() {
+		save(emptyList())
+		ids.value = null
+	}
+
+	/** The entries as they are to be shown now. */
+	fun <T> arrange(entries: List<T>, id: (T) -> Int): List<T> {
+		val order = ids.value ?: return entries
+		val byId = entries.associateBy(id)
+		return order.mapNotNull(byId::get)
+	}
+}
+
+@Composable
+fun rememberOrderEditor(viewModel: DeckViewModel, list: String): OrderEditor {
+	val ids = rememberSaveable { mutableStateOf<List<Int>?>(null) }
+	return remember(viewModel, list, ids) { OrderEditor(ids) { viewModel.saveOrder(list, it) } }
+}
+
+/** For the top bar: starts changing the order, or ends it. */
+@Composable
+fun OrderActions(editor: OrderEditor, current: List<Int>) {
+	// The handles are where the gesture for "back" starts. Doing it by accident must not throw the new order away.
+	BackHandler(editor.isActive) { editor.finish(current) }
+	if (editor.isActive) {
+		IconAction(R.drawable.ic_sort_by_alpha, R.string.sort_by_name, editor::sortByName)
+		IconAction(R.drawable.ic_check, R.string.reorder_done, { editor.finish(current) })
+	} else {
+		IconAction(R.drawable.ic_swap_vert, R.string.reorder, { editor.start(current) }, enabled = current.size > 1)
+	}
+}
+
+/** A list whose rows can be moved while [editor] is active. The key of a movable row is its number. */
+@Composable
+fun OrderedList(padding: PaddingValues, editor: OrderEditor?, group: (Int) -> Any = { Unit }, content: LazyListScope.(ReorderState) -> Unit) {
+	val list = rememberLazyListState()
+	val state = rememberReorderState(list, padding, { (it as? Int)?.let(group) }) { from, to -> editor?.move(from as Int, to as Int) }
+	LazyColumn(
+		if (editor?.isActive == true) Modifier.fillMaxSize().reorderHandles(state) else Modifier.fillMaxSize(),
+		state = list, contentPadding = padding,
+	) { content(state) }
+}
+
+@Composable
+fun DragHandle() = Icon(painterResource(R.drawable.ic_drag_handle), stringResource(R.string.drag_handle), Modifier.padding(12.dp))
 
 /** For each row. */
 @Composable

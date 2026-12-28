@@ -2,9 +2,8 @@ package app.ccudeck.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Badge
@@ -33,6 +32,7 @@ enum class Tab(val route: String, @param:DrawableRes val icon: Int, @param:Strin
 	Variables("variables", R.drawable.ic_data_object, R.string.variables, R.string.system_variables),
 	Programs("programs", R.drawable.ic_play_circle, R.string.programs),
 	Messages("messages", R.drawable.ic_notifications, R.string.messages),
+	Diagrams("diagrams", R.drawable.ic_show_chart, R.string.diagrams),
 }
 
 @Composable
@@ -53,7 +53,7 @@ fun DeckBottomBar(current: Tab, messageCount: Int, onSelect: (Tab) -> Unit) {
 	}
 }
 
-/** The common frame of the pages that show one list from the CCU. */
+/** The common frame of the pages that show one list from the CCU. With an [editor], its rows [ids] can be moved. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabScreen(
@@ -61,21 +61,31 @@ fun TabScreen(
 	state: DeckState,
 	onTab: (Tab) -> Unit,
 	onSettings: () -> Unit,
+	editor: OrderEditor? = null,
+	ids: List<Int> = emptyList(),
+	group: (Int) -> Any = { Unit },
 	snackbarHost: @Composable () -> Unit = {},
-	content: LazyListScope.() -> Unit,
+	actions: @Composable () -> Unit = {},
+	content: LazyListScope.(ReorderState) -> Unit,
 ) = Scaffold(
 	topBar = {
 		TopAppBar(
 			title = { Text(stringResource(tab.title)) },
-			actions = { IconAction(R.drawable.ic_settings, R.string.settings, onSettings) },
+			actions = {
+				if (editor != null) OrderActions(editor, ids)
+				if (editor?.isActive != true) {
+					actions()
+					IconAction(R.drawable.ic_settings, R.string.settings, onSettings)
+				}
+			},
 		)
 	},
 	bottomBar = { DeckBottomBar(tab, state.messageCount, onTab) },
 	snackbarHost = snackbarHost,
 ) { padding ->
-	LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+	OrderedList(padding, editor, group) { reorder ->
 		(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
-		content()
+		content(reorder)
 	}
 }
 
@@ -83,13 +93,17 @@ fun TabScreen(
 fun <T> LazyListScope.entriesWithInternal(
 	all: List<T>,
 	isInternal: (T) -> Boolean,
-	key: (T) -> Any,
+	key: (T) -> Int,
+	reorder: ReorderState,
 	@StringRes switchLabel: Int,
 	@StringRes header: Int,
 	showInternal: Boolean,
 	onShowInternal: (Boolean) -> Unit,
-	row: @Composable (T) -> Unit,
+	row: @Composable (entry: T, isDragged: Boolean) -> Unit,
 ) {
+	fun rows(entries: List<T>) = items(entries, key) { entry ->
+		Box(reorderable(reorder, key(entry))) { row(entry, key(entry) == reorder.draggedKey) }
+	}
 	val (internal, normal) = all.partition(isInternal)
 	item(key = "internal") {
 		ListItem(
@@ -101,7 +115,7 @@ fun <T> LazyListScope.entriesWithInternal(
 		)
 		HorizontalDivider()
 	}
-	items(normal, key) { row(it) }
+	rows(normal)
 	if (showInternal && internal.isNotEmpty()) {
 		item(key = "internal header") {
 			Text(
@@ -109,6 +123,6 @@ fun <T> LazyListScope.entriesWithInternal(
 				style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
 			)
 		}
-		items(internal, key) { row(it) }
+		rows(internal)
 	}
 }

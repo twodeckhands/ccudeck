@@ -21,6 +21,8 @@ enum class Tone { Neutral, Active, Warning, Alert }
 data class ChannelView(
 	@param:DrawableRes val icon: Int,
 	val primary: UiText,
+	/** Shown right below [primary] for comparison. */
+	val secondary: UiText? = null,
 	val details: List<UiText> = emptyList(),
 	val tone: Tone = Tone.Neutral,
 )
@@ -76,7 +78,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 				"DOWN" -> add(res(R.string.moving_down))
 			}
 		}
-		return ChannelView(R.drawable.ic_blinds, levelText(level, R.string.closed, R.string.open), details)
+		return ChannelView(R.drawable.ic_blinds, levelText(level, R.string.closed, R.string.open), details = details)
 	}
 
 	private fun dimmer(r: Reader): ChannelView {
@@ -86,7 +88,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			if (r.bool("ERROR_OVERLOAD") == true) add(res(R.string.overloaded))
 		}
 		val tone = if (details.isNotEmpty()) Tone.Alert else if ((level ?: 0.0) > 0) Tone.Active else Tone.Neutral
-		return ChannelView(R.drawable.ic_lightbulb, levelText(level, R.string.off, null), details, tone)
+		return ChannelView(R.drawable.ic_lightbulb, levelText(level, R.string.off, null), details = details, tone = tone)
 	}
 
 	private fun switch(r: Reader): ChannelView {
@@ -113,7 +115,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			else -> UiText.Plain(state) to Tone.Neutral
 		}
 		val details = buildList { r.number("ABSOLUTE_ANGLE")?.let { add(res(R.string.angle, integer(it))) } }
-		return ChannelView(R.drawable.ic_sensor_window, text, details, tone)
+		return ChannelView(R.drawable.ic_sensor_window, text, details = details, tone = tone)
 	}
 
 	private fun smoke(r: Reader): ChannelView {
@@ -128,7 +130,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			if (r.enum("ERROR_SMOKE_CHAMBER") == "DEGRADED_SMOKE_CHAMBER") add(res(R.string.smoke_chamber_degraded))
 		}
 		val tone = if (alarm == true) Tone.Alert else if (faults.isNotEmpty()) Tone.Warning else Tone.Neutral
-		return ChannelView(R.drawable.ic_detector_smoke, text, faults, tone)
+		return ChannelView(R.drawable.ic_detector_smoke, text, details = faults, tone = tone)
 	}
 
 	private fun motion(r: Reader): ChannelView {
@@ -142,7 +144,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			(r.number("CURRENT_ILLUMINATION") ?: r.number("ILLUMINATION"))?.let { add(UiText.Plain(lux(it))) }
 			if (r.bool("MOTION_DETECTION_ACTIVE") == false) add(res(R.string.detection_off))
 		}
-		return ChannelView(R.drawable.ic_motion_sensor_active, text, details, activeIf(motion))
+		return ChannelView(R.drawable.ic_motion_sensor_active, text, details = details, tone = activeIf(motion))
 	}
 
 	private fun thermostat(r: Reader): ChannelView {
@@ -150,13 +152,13 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 		val classicMode = r.number("CONTROL_MODE")?.toInt()
 		val boost = r.bool("BOOST_MODE") == true || classicMode == 3
 		val windowOpen = r.enum("WINDOW_STATE") == "OPEN" || r.bool("WINDOW_OPEN_REPORTING") == true
+		val wanted = when {
+			target == null -> null
+			target <= 4.5 -> res(R.string.target_off)
+			target >= 30.5 -> res(R.string.target_on)
+			else -> res(R.string.target, temperature(target))
+		}
 		val details = buildList {
-			when {
-				target == null -> Unit
-				target <= 4.5 -> add(res(R.string.target_off))
-				target >= 30.5 -> add(res(R.string.target_on))
-				else -> add(res(R.string.target, temperature(target)))
-			}
 			if (boost) add(res(R.string.mode_boost))
 			else when (r.number("SET_POINT_MODE")?.toInt() ?: classicMode) {
 				0 -> add(res(R.string.mode_auto))
@@ -170,7 +172,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			if (windowOpen) add(res(R.string.window_open))
 		}
 		val actual = r.number("ACTUAL_TEMPERATURE")
-		return ChannelView(R.drawable.ic_thermostat, temperatureText(actual), details, if (boost || windowOpen) Tone.Active else Tone.Neutral)
+		return ChannelView(R.drawable.ic_thermostat, temperatureText(actual), wanted, details, if (boost || windowOpen) Tone.Active else Tone.Neutral)
 	}
 
 	private fun climate(r: Reader): ChannelView {
@@ -184,7 +186,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			r.number("WIND_SPEED")?.let { add(res(R.string.wind, quantity(it, 1, "km/h"))) }
 			r.number("ILLUMINATION")?.let { add(UiText.Plain(lux(it))) }
 		}
-		return ChannelView(R.drawable.ic_device_thermostat, temperatureText(r.number("ACTUAL_TEMPERATURE") ?: r.number("TEMPERATURE")), details)
+		return ChannelView(R.drawable.ic_device_thermostat, temperatureText(r.number("ACTUAL_TEMPERATURE") ?: r.number("TEMPERATURE")), details = details)
 	}
 
 	private fun rain(r: Reader): ChannelView {
@@ -198,7 +200,7 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			r.number("ACTUAL_TEMPERATURE")?.let { add(UiText.Plain(temperature(it))) }
 			if (r.bool("HEATER_STATE") == true) add(res(R.string.heater_on))
 		}
-		return ChannelView(R.drawable.ic_rainy, text, details, activeIf(raining))
+		return ChannelView(R.drawable.ic_rainy, text, details = details, tone = activeIf(raining))
 	}
 
 	private fun energy(r: Reader): ChannelView {
@@ -211,13 +213,13 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 			r.number("CURRENT")?.let { quantity(it, 0, "mA") },
 			r.number("FREQUENCY")?.let { quantity(it, 2, "Hz") },
 		).map(UiText::Plain)
-		return ChannelView(R.drawable.ic_bolt, parts.firstOrNull() ?: NONE, parts.drop(1), activeIf((r.number("POWER") ?: 0.0) > 0))
+		return ChannelView(R.drawable.ic_bolt, parts.firstOrNull() ?: NONE, details = parts.drop(1), tone = activeIf((r.number("POWER") ?: 0.0) > 0))
 	}
 
 	private fun brightness(r: Reader): ChannelView {
 		val value = r.number("CURRENT_ILLUMINATION") ?: r.number("ILLUMINATION") ?: r.number("AVERAGE_ILLUMINATION")
 		val details = buildList { r.number("AVERAGE_ILLUMINATION")?.let { add(res(R.string.average, lux(it))) } }
-		return ChannelView(R.drawable.ic_light_mode, value?.let { UiText.Plain(lux(it)) } ?: NONE, details)
+		return ChannelView(R.drawable.ic_light_mode, value?.let { UiText.Plain(lux(it)) } ?: NONE, details = details)
 	}
 
 	private fun generic(r: Reader): ChannelView {
@@ -230,13 +232,14 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 		return ChannelView(
 			R.drawable.ic_sensors,
 			texts.firstOrNull()?.second ?: NONE,
-			texts.drop(1).take(3).map { (dp, text) -> labelled(dp.name, text) },
+			details = texts.drop(1).take(3).map { (dp, text) -> labelled(dp.name, text) },
 		)
 	}
 
 	/** Battery, sabotage and attached system variables can occur on any channel. */
 	private fun withCommonParts(view: ChannelView, r: Reader): ChannelView {
 		val warnings = buildList {
+			if (r.isUnreachable) add(res(R.string.no_contact))
 			if (r.bool("LOWBAT") == true || r.bool("LOW_BAT") == true || r.bool("LOWBAT_REPORTING") == true ||
 				r.enum("FAULT_REPORTING") == "LOWBAT"
 			) add(res(R.string.low_battery))
@@ -276,8 +279,8 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 
 	private fun integer(value: Double) = decimal(value, 0, 0)
 
-	fun quantity(value: Double, maxDigits: Int, unit: String) =
-		decimal(value, 0, maxDigits) + if (unit.isEmpty()) "" else "\u00A0$unit"
+	fun quantity(value: Double, maxDigits: Int, unit: String, minDigits: Int = 0) =
+		decimal(value, minDigits, maxDigits) + if (unit.isEmpty()) "" else "\u00A0$unit"
 
 	private fun decimal(value: Double, minDigits: Int, maxDigits: Int): String =
 		NumberFormat.getNumberInstance(locale).apply {
@@ -294,6 +297,8 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 		fun unit(name: String) = channel.datapoint(name)?.unit
 
 		fun value(dp: Datapoint) = values[dp.id]
+
+		val isUnreachable get() = values[channel.unreachId]?.raw == "true"
 
 		private fun raw(name: String): String? {
 			val dp = channel.datapoint(name) ?: return null

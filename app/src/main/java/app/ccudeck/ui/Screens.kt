@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -64,6 +63,7 @@ import app.ccudeck.R
 import app.ccudeck.data.CcuConfig
 import app.ccudeck.data.Command
 import app.ccudeck.data.Control
+import app.ccudeck.data.Diagram
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.displayNames
 import java.time.format.DateTimeFormatter
@@ -124,17 +124,19 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 	val orderChanges by viewModel.orderChanges.collectAsStateWithLifecycle()
 	val inventory = state.inventory ?: return
 	val category = inventory.categories.firstOrNull { it.id == categoryId } ?: return
-	val sorted = remember(inventory, categoryId, orderChanges) { viewModel.sortedChannels(inventory, categoryId) }
-	var channels by remember(sorted) { mutableStateOf(sorted) }
-	var isReordering by rememberSaveable { mutableStateOf(false) }
+	val sorted = remember(inventory, categoryId, orderChanges) {
+		viewModel.inOrder("$categoryId", inventory.channelsOf(categoryId), { it.id }, { it.name })
+	}
+	val editor = rememberOrderEditor(viewModel, "$categoryId")
+	val channels = editor.arrange(sorted) { it.id }
 	val closedWhenVertical by viewModel.closedWhenVertical.collectAsStateWithLifecycle()
 	val presenter = rememberPresenter(closedWhenVertical)
 	val names = remember(sorted) { displayNames(sorted) }
 	val controls = remember(sorted) { sorted.associate { it.id to Control.of(it) } }
 
-	val polled = remember(sorted) { sorted.flatMap { it.listDatapoints } }
+	val polled = remember(sorted) { sorted.flatMap { it.listIds } }
 	// Changing values would move the rows under the finger.
-	if (!isReordering) PollWhileVisible(viewModel, polled) { viewModel.pollValues(polled) }
+	if (!editor.isActive) PollWhileVisible(viewModel, polled) { viewModel.pollValues(polled) }
 
 	Scaffold(
 		topBar = {
@@ -149,46 +151,23 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 					}
 				},
 				navigationIcon = { IconAction(R.drawable.ic_arrow_back, R.string.back, onBack) },
-				actions = {
-					if (isReordering) {
-						IconAction(R.drawable.ic_sort_by_alpha, R.string.sort_by_name, {
-							viewModel.saveOrder(categoryId, emptyList())
-							isReordering = false
-						})
-						IconAction(R.drawable.ic_check, R.string.reorder_done, {
-							if (channels != sorted) viewModel.saveOrder(categoryId, channels.map { it.id })
-							isReordering = false
-						})
-					} else {
-						IconAction(R.drawable.ic_swap_vert, R.string.reorder, { isReordering = true })
-					}
-				},
+				actions = { OrderActions(editor, sorted.map { it.id }) },
 			)
 		},
 	) { padding ->
-		val listState = rememberLazyListState()
-		// Channels have their number as key, unlike the error card.
-		val reorderState = rememberReorderState(listState, padding, isMovable = { it is Int }) { from, to ->
-			val toIndex = channels.indexOfFirst { it.id == to }
-			val moved = channels.first { it.id == from }
-			channels = (channels - moved).toMutableList().apply { add(toIndex, moved) }
-		}
-		LazyColumn(
-			if (isReordering) Modifier.fillMaxSize().reorderHandles(reorderState) else Modifier.fillMaxSize(),
-			state = listState, contentPadding = padding,
-		) {
+		OrderedList(padding, editor) { reorder ->
 			(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
 			if (channels.isEmpty()) item(key = "empty") { Text(stringResource(R.string.empty_category), Modifier.padding(16.dp)) }
 			items(channels, key = { it.id }) { channel ->
-				Box(reorderable(reorderState, channel.id)) {
+				Box(reorderable(reorder, channel.id)) {
 					ChannelRow(
 						name = names[channel.id] ?: channel.name,
 						view = presenter.present(channel, state.values),
 						control = controls[channel.id],
 						values = state.values,
 						onCommand = viewModel::send,
-						isReordering = isReordering,
-						isDragged = channel.id == reorderState.draggedKey,
+						isReordering = editor.isActive,
+						isDragged = channel.id == reorder.draggedKey,
 						onOpen = { onOpen(channel.id) },
 					)
 				}
@@ -214,14 +193,16 @@ private fun ChannelRow(
 	val icon = @Composable { Icon(painterResource(view.icon), null, tint = view.tone.color()) }
 	val details = view.details.map { it.resolve() }.joinToString(" · ")
 	val state = @Composable {
-		Text(
-			view.primaryText(preview),
-			Modifier.widthIn(max = 160.dp),
-			color = view.tone.color(),
-			style = MaterialTheme.typography.titleMedium,
-			fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
-			textAlign = TextAlign.End,
-		)
+		Column(Modifier.widthIn(max = 160.dp), horizontalAlignment = Alignment.End) {
+			Text(
+				view.primaryText(preview),
+				color = view.tone.color(),
+				style = MaterialTheme.typography.titleMedium,
+				fontWeight = if (view.tone == Tone.Neutral) FontWeight.Normal else FontWeight.Bold,
+				textAlign = TextAlign.End,
+			)
+			view.secondary?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+		}
 	}
 	Column {
 		if (hasLevel) {
@@ -246,7 +227,7 @@ private fun ChannelRow(
 				headlineContent = { Text(name) },
 				supportingContent = if (details.isEmpty()) null else { { Text(details) } },
 				trailingContent = {
-					if (isReordering) Icon(painterResource(R.drawable.ic_drag_handle), stringResource(R.string.drag_handle), Modifier.padding(12.dp))
+					if (isReordering) DragHandle()
 					else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 						state()
 						if (control is Control.Toggle && isKnown) ToggleSwitch(control, values, onCommand)
@@ -261,14 +242,17 @@ private fun ChannelRow(
 /** Every value of a channel under its technical name: useful for devices the app does not know yet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) {
+fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onDiagram: (Diagram, source: Int) -> Unit, onBack: () -> Unit) {
 	val state by viewModel.state.collectAsStateWithLifecycle()
 	val channel = state.inventory?.channels?.get(channelId) ?: return
 	val readable = remember(channel) { channel.datapoints.filter { it.isReadable } }
 	val control = remember(channel) { Control.of(channel) }
 	val closedWhenVertical by viewModel.closedWhenVertical.collectAsStateWithLifecycle()
 	val presenter = rememberPresenter(closedWhenVertical)
-	PollWhileVisible(viewModel, readable) { viewModel.pollValues(readable) }
+	val diagrams = remember(channel, state.diagrams) {
+		state.diagrams.map { it to it.sources.indexOfFirst { source -> source.address == channel.address } }.filter { it.second >= 0 }
+	}
+	PollWhileVisible(viewModel, channel) { viewModel.pollValues(readable.map { it.id } + listOfNotNull(channel.unreachId)) }
 
 	Scaffold(
 		topBar = {
@@ -288,6 +272,15 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 			if (control != null) item { ControlCard(control, presenter.present(channel, state.values), state.values, viewModel::send) }
 			if (channel.isTiltSensor) item {
 				TiltCard(presenter.present(channel, state.values), channelId in closedWhenVertical) { viewModel.setClosedWhenVertical(channelId, it) }
+			}
+			items(diagrams, key = { "diagram ${it.first.id}" }) { (diagram, source) ->
+				ListItem(
+					modifier = Modifier.clickable { onDiagram(diagram, source) },
+					leadingContent = { Icon(painterResource(R.drawable.ic_show_chart), null, tint = MaterialTheme.colorScheme.primary) },
+					headlineContent = { Text(diagram.name) },
+					supportingContent = { Text(stringResource(R.string.diagram)) },
+				)
+				HorizontalDivider()
 			}
 			items(readable, key = { it.id }) { dp ->
 				val value = state.values[dp.id]

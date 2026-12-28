@@ -30,6 +30,8 @@ data class Channel(
 	val deviceType: String,
 	val deviceName: String,
 	val datapoints: List<Datapoint>,
+	/** Tells whether the CCU has lost contact with the device. */
+	val unreachId: Int? = null,
 ) {
 	private val byName = datapoints.associateBy { it.name }
 
@@ -41,6 +43,8 @@ data class Channel(
 	/** What the channel list needs; leaves out technical datapoints to keep requests small. */
 	val listDatapoints: List<Datapoint> =
 		datapoints.filter { it.isReadable && (it.isSystemVariable || !TECHNICAL.containsMatchIn(it.name)) }
+
+	val listIds: List<Int> get() = listDatapoints.map { it.id } + listOfNotNull(unreachId)
 
 	private companion object {
 		val TECHNICAL = Regex("^PARTY_|^WEEK_PROGRAM|^SECTION|^PROCESS$|^QUICK_VETO|^DURATION_|^COMBINED|_OVERFLOW$|^INHIBIT$|^SWITCH_POINT")
@@ -63,7 +67,7 @@ fun displayNames(channels: List<Channel>): Map<Int, String> {
 	return channels.associate { it.id to short.getValue(it.id).let { name -> if (counts[name] == 1) name else it.name } }
 }
 
-private val CHANNEL_NUMBER = Regex("""(?<=.):\d+$""")
+internal val CHANNEL_NUMBER = Regex("""(?<=.):\d+$""")
 
 data class DpValue(val raw: String, val timestamp: String) {
 	/** The CCU reports 1970 for datapoints that never received a value. */

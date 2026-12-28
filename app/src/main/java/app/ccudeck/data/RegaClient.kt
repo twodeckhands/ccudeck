@@ -20,7 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable, CommandRejected, NotConfigured }
+enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, BadResponse, Unreachable, CommandRejected, NotConfigured, NoRecording }
 
 class CcuException(val error: CcuError, cause: Throwable? = null) : Exception(error.name, cause)
 
@@ -62,6 +62,18 @@ class RegaClient(private val settings: SettingsStore) {
 	suspend fun messages(): List<Message> = parse { RegaParser.messages(run(MessageScripts.list)) }
 
 	suspend fun confirm(messageIds: Collection<Int>) = expectAccepted(messageIds.size, MessageScripts.confirm(messageIds))
+
+	/** Everything about the diagrams except the recorded values, as lines for [DiagramParser.diagrams]. */
+	suspend fun diagramLines(): List<String> = parse {
+		val definitions = RegaParser.payload(run(DiagramScripts.definitions))
+		val sources = DiagramParser.diagrams(definitions).flatMap { it.sources }.map { it.address to it.parameter }.distinct()
+		if (sources.isEmpty()) definitions else definitions + RegaParser.payload(run(DiagramScripts.names(sources)))
+	}
+
+	suspend fun recording(diagramId: Int): Recording = parse {
+		val lines = RegaParser.payload(run(DiagramScripts.recording(diagramId)))
+		withContext(Dispatchers.Default) { DiagramParser.recording(lines) } ?: throw CcuException(CcuError.NoRecording)
+	}
 
 	private suspend fun expectAccepted(count: Int, script: String) {
 		if (parse { RegaParser.acceptedCommands(run(script)) } != count) throw CcuException(CcuError.CommandRejected)

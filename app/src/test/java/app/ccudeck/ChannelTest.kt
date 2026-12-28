@@ -1,5 +1,6 @@
 package app.ccudeck
 
+import androidx.compose.runtime.mutableStateOf
 import app.ccudeck.data.Channel
 import app.ccudeck.data.Command
 import app.ccudeck.data.Control
@@ -15,6 +16,7 @@ import app.ccudeck.data.VariableKind
 import app.ccudeck.data.displayNames
 import app.ccudeck.ui.ChannelPresenter
 import app.ccudeck.ui.ChannelView
+import app.ccudeck.ui.OrderEditor
 import app.ccudeck.ui.Slot
 import app.ccudeck.ui.Tone
 import app.ccudeck.ui.UiText
@@ -105,17 +107,16 @@ class ChannelTest {
 			"CONTROL_MODE|16||AUTO-MODE;MANU-MODE;PARTY-MODE;BOOST-MODE|0", "ACTUAL_HUMIDITY|4|%||62.000000",
 		)
 		assertEquals(UiText.Plain("18,7\u00A0°C"), classic.primary)
-		assertEquals(listOf(res(R.string.target, "16,0\u00A0°C"), res(R.string.mode_auto), res(R.string.humidity, "62")), classic.details)
+		assertEquals(res(R.string.target, "16,0\u00A0°C"), classic.secondary)
+		assertEquals(listOf(res(R.string.mode_auto), res(R.string.humidity, "62")), classic.details)
 
 		val hmip = present(
 			"HEATING_CLIMATECONTROL_TRANSCEIVER", "ACTUAL_TEMPERATURE|4|°C||11.300000", "SET_POINT_TEMPERATURE|4|°C||4.500000",
 			"SET_POINT_MODE|16|||1", "LEVEL|4|||0.420000", "VALVE_STATE|16||STATE_NOT_AVAILABLE;RUN_TO_START|1",
 			"WINDOW_STATE|16||CLOSED;OPEN|1",
 		)
-		assertEquals(
-			listOf(res(R.string.target_off), res(R.string.mode_manual), res(R.string.valve, "42"), res(R.string.window_open)),
-			hmip.details,
-		)
+		assertEquals(res(R.string.target_off), hmip.secondary)
+		assertEquals(listOf(res(R.string.mode_manual), res(R.string.valve, "42"), res(R.string.window_open)), hmip.details)
 	}
 
 	@Test
@@ -190,6 +191,39 @@ class ChannelTest {
 		// Row 1 has just changed places with the higher row 2, which must not make it go back.
 		val after = listOf(Slot(2, 1, 100f, 160f), Slot(1, 2, 260f, 100f))
 		assertNull(dropSlot(after[1], 181f, after))
+	}
+
+	@Test
+	fun `order changes only when saved`() {
+		var saved: List<Int>? = null
+		val editor = OrderEditor(mutableStateOf(null)) { saved = it }
+		val entries = listOf(1, 2, 3, 4)
+		editor.start(entries)
+		editor.move(from = 1, to = 3)
+		editor.move(from = 4, to = 2)
+		assertEquals(listOf(4, 2, 3, 1), editor.arrange(entries) { it })
+		assertEquals("deleted on the CCU meanwhile", listOf(4, 3, 1), editor.arrange(listOf(1, 3, 4)) { it })
+		assertNull(saved)
+		editor.finish(entries)
+		assertEquals(listOf(4, 2, 3, 1), saved)
+		assertEquals(false, editor.isActive)
+
+		saved = null
+		editor.start(entries)
+		editor.finish(entries)
+		assertNull("nothing moved", saved)
+	}
+
+	@Test
+	fun `unreachable devices keep their state and are marked`() {
+		val (contact, values) = channel("SHUTTER_CONTACT", "STATE|16||CLOSED;OPEN|1")
+		val marked = contact.copy(unreachId = 900)
+		fun shown(unreach: String) = presenter.present(marked, values + (900 to DpValue(unreach, NOW)))
+		assertEquals(res(R.string.open), shown("true").primary)
+		assertEquals(res(R.string.no_contact), shown("true").details.first())
+		assertEquals(Tone.Warning, shown("true").tone)
+		assertTrue(res(R.string.no_contact) !in shown("false").details)
+		assertTrue(900 in marked.listIds)
 	}
 
 	@Test

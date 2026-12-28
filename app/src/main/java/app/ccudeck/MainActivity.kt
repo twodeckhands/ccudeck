@@ -45,6 +45,8 @@ import app.ccudeck.ui.CategoriesScreen
 import app.ccudeck.ui.CategoryScreen
 import app.ccudeck.ui.ChannelScreen
 import app.ccudeck.ui.DeckTheme
+import app.ccudeck.ui.DiagramScreen
+import app.ccudeck.ui.DiagramsScreen
 import app.ccudeck.ui.MessagesScreen
 import app.ccudeck.ui.ProgramsScreen
 import app.ccudeck.ui.SettingsScreen
@@ -84,11 +86,21 @@ private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
 		composable(Tab.Variables.route) { VariablesScreen(viewModel, openTab, openSettings) }
 		composable(Tab.Programs.route) { ProgramsScreen(viewModel, openTab, openSettings) }
 		composable(Tab.Messages.route) { MessagesScreen(viewModel, openTab, openSettings) }
+		composable(Tab.Diagrams.route) {
+			DiagramsScreen(viewModel, onOpen = { nav.navigate("diagram/$it") }, onTab = openTab, onSettings = openSettings)
+		}
 		composable("category/{id}", idArgument) { entry ->
 			CategoryScreen(viewModel, entry.arguments!!.getInt("id"), onOpen = { nav.navigate("channel/$it") }, onBack = nav::navigateUp)
 		}
 		composable("channel/{id}", idArgument) { entry ->
-			ChannelScreen(viewModel, entry.arguments!!.getInt("id"), onBack = nav::navigateUp)
+			ChannelScreen(
+				viewModel, entry.arguments!!.getInt("id"),
+				onDiagram = { diagram, source -> nav.navigate("diagram/${diagram.id}?source=$source") }, onBack = nav::navigateUp,
+			)
+		}
+		composable("diagram/{id}?source={source}", idArgument + navArgument("source") { type = NavType.IntType; defaultValue = -1 }) { entry ->
+			val source = entry.arguments!!.getInt("source")
+			DiagramScreen(viewModel, entry.arguments!!.getInt("id"), source.takeIf { it >= 0 }, onBack = nav::navigateUp)
 		}
 		composable("settings") { SettingsScreen(viewModel, onBack = nav::navigateUp) }
 	}

@@ -11,7 +11,7 @@ class ReadBack(channel: Channel, private val command: Command) {
 	private val isMovingCover = !command.showImmediately && command.datapointId == channel.datapoint("LEVEL")?.id
 	private var hasMoved = false
 
-	val datapointIds: List<Int> = (channel.listDatapoints + listOfNotNull(process)).map { it.id }
+	val datapointIds: List<Int> = channel.listIds + listOfNotNull(process?.id)
 
 	/** Milliseconds to wait before each request. */
 	val pauses: List<Long> = if (isMovingCover) List(30) { 3000 } else listOf(1500, 2500, 5000)

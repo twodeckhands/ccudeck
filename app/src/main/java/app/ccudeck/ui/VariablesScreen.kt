@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,20 +45,28 @@ import app.ccudeck.data.VariableKind
 import java.text.NumberFormat
 import java.util.Locale
 
+private const val ORDER = "variables"
+
 @Composable
 fun VariablesScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
 	val state by viewModel.state.collectAsStateWithLifecycle()
 	val showInternal by viewModel.showInternalVariables.collectAsStateWithLifecycle()
 	var openId by rememberSaveable { mutableStateOf<Int?>(null) }
-	PollWhileVisible(viewModel, Unit) { viewModel.pollVariables() }
+	val orderChanges by viewModel.orderChanges.collectAsStateWithLifecycle()
+	val sorted = remember(state.variables, orderChanges) { state.variables?.let { viewModel.inOrder(ORDER, it, Variable::id, Variable::name) } }
+	val internalIds = remember(sorted) { sorted.orEmpty().filter { it.isInternal }.map { it.id }.toSet() }
+	val editor = rememberOrderEditor(viewModel, ORDER)
+	if (!editor.isActive) PollWhileVisible(viewModel, Unit) { viewModel.pollVariables() }
 
-	TabScreen(Tab.Variables, state, onTab, onSettings) {
-		state.variables?.let { all ->
+	TabScreen(
+		Tab.Variables, state, onTab, onSettings, editor, sorted.orEmpty().map { it.id }, group = { it in internalIds },
+	) { reorder ->
+		sorted?.let { all ->
 			entriesWithInternal(
-				all, Variable::isInternal, Variable::id, R.string.show_internal_variables, R.string.internal_variables_header,
+				editor.arrange(all, Variable::id), Variable::isInternal, Variable::id, reorder, R.string.show_internal_variables, R.string.internal_variables_header,
 				showInternal, viewModel::setShowInternalVariables,
-			) { variable ->
-				VariableRow(variable, onOpen = { openId = variable.id }, onSet = { viewModel.setVariable(variable, it) })
+			) { variable, isDragged ->
+				VariableRow(variable, editor.isActive, isDragged, onOpen = { openId = variable.id }, onSet = { viewModel.setVariable(variable, it) })
 			}
 		}
 	}
@@ -75,12 +84,13 @@ fun VariablesScreen(viewModel: DeckViewModel, onTab: (Tab) -> Unit, onSettings: 
 }
 
 @Composable
-private fun VariableRow(variable: Variable, onOpen: () -> Unit, onSet: (RegaValue) -> Unit) {
+private fun VariableRow(variable: Variable, isReordering: Boolean, isDragged: Boolean, onOpen: () -> Unit, onSet: (RegaValue) -> Unit) {
 	val isText = variable.kind == VariableKind.Text
 	val isOn = variable.kind != VariableKind.Choice && variable.selected == 1
 	val tone = if (!isOn) Tone.Neutral else if (variable.kind == VariableKind.Alarm) Tone.Alert else Tone.Active
 	ListItem(
-		modifier = Modifier.clickable(onClick = onOpen),
+		modifier = if (isReordering) Modifier else Modifier.clickable(onClick = onOpen),
+		tonalElevation = if (isDragged) 8.dp else 0.dp,
 		headlineContent = { Text(ccuText(variable.name)) },
 		supportingContent = {
 			Column {
@@ -91,9 +101,10 @@ private fun VariableRow(variable: Variable, onOpen: () -> Unit, onSet: (RegaValu
 				Text(variable.changedText())
 			}
 		},
-		trailingContent = if (isText) null else {
+		trailingContent = if (isText && !isReordering) null else {
 			{
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+				if (isReordering) DragHandle()
+				else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 					Text(
 						variable.valueText(), Modifier.widthIn(max = 160.dp),
 						color = tone.color(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End,

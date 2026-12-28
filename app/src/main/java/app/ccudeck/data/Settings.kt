@@ -79,9 +79,10 @@ class SettingsStore(context: Context) {
 		get() = ids("closed_when_vertical").toSet()
 		set(value) = saveIds("closed_when_vertical", value)
 
-	fun order(categoryId: Int): List<Int> = ids("order_$categoryId")
+	/** The order the user gave a [list]: the number of a category or the name of a page. */
+	fun order(list: String): List<Int> = ids("order_$list")
 
-	fun saveOrder(categoryId: Int, channelIds: List<Int>) = saveIds("order_$categoryId", channelIds)
+	fun saveOrder(list: String, ids: List<Int>) = saveIds("order_$list", ids)
 
 	private fun ids(key: String) = prefs.getString(key, null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
 

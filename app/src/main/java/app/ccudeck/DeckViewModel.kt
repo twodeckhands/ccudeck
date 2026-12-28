@@ -6,14 +6,15 @@ import androidx.lifecycle.viewModelScope
 import app.ccudeck.data.CcuConfig
 import app.ccudeck.data.CcuError
 import app.ccudeck.data.CcuException
-import app.ccudeck.data.Channel as CcuChannel
 import app.ccudeck.data.Command
-import app.ccudeck.data.Datapoint
+import app.ccudeck.data.Diagram
+import app.ccudeck.data.DiagramParser
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.Inventory
 import app.ccudeck.data.Message
 import app.ccudeck.data.Program
 import app.ccudeck.data.ReadBack
+import app.ccudeck.data.Recording
 import app.ccudeck.data.RegaClient
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.RegaValue
@@ -55,11 +56,16 @@ data class DeckState(
 	val messages: List<Message>? = null,
 	/** Pending alarm and service messages. */
 	val messageCount: Int = 0,
+	val diagrams: List<Diagram> = emptyList(),
+	/** Recorded values by diagram. */
+	val recordings: Map<Int, Recording> = emptyMap(),
+	val isLoadingRecording: Boolean = false,
 )
 
 class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private val app = application as DeckApplication
-	private val cache = File(application.filesDir, "inventory.tsv")
+	private val cache = File(application.filesDir, "structure.tsv")
+	private val diagramCache = File(application.filesDir, "diagrams.tsv")
 	private val _state = MutableStateFlow(DeckState())
 	private var inventoryJob: Job? = null
 	private val orderVersion = MutableStateFlow(0)
@@ -67,6 +73,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private val started = Channel<String>(Channel.BUFFERED)
 	private val readBacks = mutableMapOf<Int, Job>()
 	private var openLists = 0
+	private val recordingTimes = mutableMapOf<Int, Long>()
 	private val _showInternalPrograms = MutableStateFlow(app.settings.showInternalPrograms)
 	private val _showInternalVariables = MutableStateFlow(app.settings.showInternalVariables)
 	private val _closedWhenVertical = MutableStateFlow(app.settings.closedWhenVertical)
@@ -89,6 +96,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 
 	/** Uses the stored structure if there is one, so a normal app start does not burden the CCU. */
 	fun start() {
+		File(app.filesDir, "inventory.tsv").delete() // written by versions before 2027
 		if (config.value.host.isBlank()) return
 		if (_state.value.inventory == null && inventoryJob?.isActive != true) loadInventory(useCache = true)
 	}
@@ -104,6 +112,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 				val cached = if (useCache) withContext(Dispatchers.IO) { readCache() } else null
 				val inventory = cached ?: fetchInventory()
 				_state.update { it.copy(inventory = inventory) }
+				val diagrams = (if (cached != null) withContext(Dispatchers.IO) { readDiagramCache() } else null) ?: fetchDiagrams()
+				_state.update { it.copy(diagrams = diagrams) }
 			} catch (e: CcuException) {
 				_state.update { it.copy(error = e.error) }
 			} finally {
@@ -121,8 +131,31 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			.also { withContext(Dispatchers.IO) { cache.writeText(text) } }
 	}
 
-	suspend fun pollValues(datapoints: List<Datapoint>) {
-		val ids = datapoints.map { it.id }.distinct()
+	private fun readDiagramCache(): List<Diagram>? =
+		if (diagramCache.exists()) runCatching { DiagramParser.diagrams(diagramCache.readLines()) }.getOrNull() else null
+
+	private suspend fun fetchDiagrams(): List<Diagram> {
+		val lines = app.client.diagramLines()
+		withContext(Dispatchers.IO) { diagramCache.writeText(lines.joinToString("\n")) }
+		return DiagramParser.diagrams(lines)
+	}
+
+	/** The CCU records every few minutes, so there is no point in asking for the same diagram more often. */
+	fun loadRecording(diagramId: Int, refresh: Boolean = false) = execute {
+		val age = System.currentTimeMillis() - (recordingTimes[diagramId] ?: 0)
+		if (_state.value.isLoadingRecording || !refresh && age < RECORDING_LIFETIME_MS) return@execute
+		_state.update { it.copy(isLoadingRecording = true) }
+		try {
+			val recording = app.client.recording(diagramId)
+			recordingTimes[diagramId] = System.currentTimeMillis()
+			_state.update { it.copy(recordings = it.recordings + (diagramId to recording)) }
+		} finally {
+			_state.update { it.copy(isLoadingRecording = false) }
+		}
+	}
+
+	suspend fun pollValues(datapointIds: List<Int>) {
+		val ids = datapointIds.distinct()
 		if (ids.isEmpty()) return
 		openLists++
 		try {
@@ -269,15 +302,15 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		}
 	}
 
-	fun sortedChannels(inventory: Inventory, categoryId: Int): List<CcuChannel> {
-		val position = app.settings.order(categoryId).withIndex().associate { (index, id) -> id to index }
-		return inventory.channelsOf(categoryId)
-			.sortedWith(compareBy<CcuChannel> { position[it.id] ?: Int.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+	/** The entries in the order the user gave this [list]; others follow by name. */
+	fun <T> inOrder(list: String, entries: List<T>, id: (T) -> Int, name: (T) -> String): List<T> {
+		val position = app.settings.order(list).withIndex().associate { (index, id) -> id to index }
+		return entries.sortedWith(compareBy<T> { position[id(it)] ?: Int.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { name(it) })
 	}
 
-	/** An empty list returns to sorting by name. */
-	fun saveOrder(categoryId: Int, channelIds: List<Int>) {
-		app.settings.saveOrder(categoryId, channelIds)
+	/** No ids return to sorting by name. */
+	fun saveOrder(list: String, ids: List<Int>) {
+		app.settings.saveOrder(list, ids)
 		orderVersion.update { it + 1 }
 	}
 
@@ -286,6 +319,8 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		app.settings.save(config)
 		if (hostChanged) {
 			cache.delete()
+			diagramCache.delete()
+			recordingTimes.clear()
 			_state.value = DeckState()
 		}
 		_state.update { it.copy(error = null) }
@@ -296,6 +331,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 
 	private companion object {
 		const val MAX_BACKOFF_MS = 60_000L
+		const val RECORDING_LIFETIME_MS = 150_000L
 		val MESSAGE_COUNTS = listOf(Variable.ALARM_COUNT, Variable.SERVICE_COUNT)
 	}
 }
