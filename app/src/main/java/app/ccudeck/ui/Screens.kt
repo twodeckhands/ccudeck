@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -73,6 +74,7 @@ import java.time.format.FormatStyle
 fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
 	val config by viewModel.config.collectAsStateWithLifecycle()
 	val state by viewModel.state.collectAsStateWithLifecycle()
+	if (state.inventory != null) PollWhileVisible(viewModel, Unit) { viewModel.pollMessageCount() }
 	Scaffold(
 		topBar = {
 			TopAppBar(
@@ -83,7 +85,7 @@ fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Ta
 				},
 			)
 		},
-		bottomBar = { DeckBottomBar(Tab.Categories, onTab) },
+		bottomBar = { DeckBottomBar(Tab.Categories, state.messageCount, onTab) },
 	) { padding ->
 		val inventory = state.inventory
 		when {
@@ -95,13 +97,13 @@ fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Ta
 				if (config.host.isBlank()) {
 					item { Button(onSettings, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.set_up)) } }
 				}
-				state.error?.let { item { ErrorCard(it, onRetry = viewModel::reloadInventory) } }
+				state.error?.let { item { ErrorCard(it, onRetry = if (inventory == null) viewModel::reloadInventory else null) } }
 				if (inventory != null && inventory.categories.isEmpty()) {
 					item { Text(stringResource(R.string.no_categories), Modifier.padding(16.dp)) }
 				}
 				items(inventory?.categories.orEmpty(), key = { it.id }) { category ->
 					ListItem(
-						headlineContent = { Text(categoryName(category.name), style = MaterialTheme.typography.titleMedium) },
+						headlineContent = { Text(ccuText(category.name), style = MaterialTheme.typography.titleMedium) },
 						supportingContent = {
 							Text(pluralStringResource(R.plurals.channel_count, category.channelIds.size, category.channelIds.size))
 						},
@@ -125,7 +127,8 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 	val sorted = remember(inventory, categoryId, orderChanges) { viewModel.sortedChannels(inventory, categoryId) }
 	var channels by remember(sorted) { mutableStateOf(sorted) }
 	var isReordering by rememberSaveable { mutableStateOf(false) }
-	val presenter = rememberPresenter()
+	val closedWhenVertical by viewModel.closedWhenVertical.collectAsStateWithLifecycle()
+	val presenter = rememberPresenter(closedWhenVertical)
 	val names = remember(sorted) { displayNames(sorted) }
 	val controls = remember(sorted) { sorted.associate { it.id to Control.of(it) } }
 
@@ -138,7 +141,7 @@ fun CategoryScreen(viewModel: DeckViewModel, categoryId: Int, onOpen: (Int) -> U
 			TopAppBar(
 				title = {
 					Column {
-						Text(categoryName(category.name))
+						Text(ccuText(category.name))
 						state.updatedAt?.let {
 							val time = it.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM))
 							Text(stringResource(R.string.last_update, time), style = MaterialTheme.typography.bodySmall)
@@ -263,7 +266,8 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 	val channel = state.inventory?.channels?.get(channelId) ?: return
 	val readable = remember(channel) { channel.datapoints.filter { it.isReadable } }
 	val control = remember(channel) { Control.of(channel) }
-	val presenter = rememberPresenter()
+	val closedWhenVertical by viewModel.closedWhenVertical.collectAsStateWithLifecycle()
+	val presenter = rememberPresenter(closedWhenVertical)
 	PollWhileVisible(viewModel, readable) { viewModel.pollValues(readable) }
 
 	Scaffold(
@@ -282,6 +286,9 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 		LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
 			(state.commandError ?: state.error)?.let { item { ErrorCard(it) } }
 			if (control != null) item { ControlCard(control, presenter.present(channel, state.values), state.values, viewModel::send) }
+			if (channel.isTiltSensor) item {
+				TiltCard(presenter.present(channel, state.values), channelId in closedWhenVertical) { viewModel.setClosedWhenVertical(channelId, it) }
+			}
 			items(readable, key = { it.id }) { dp ->
 				val value = state.values[dp.id]
 				ListItem(
@@ -296,6 +303,23 @@ fun ChannelScreen(viewModel: DeckViewModel, channelId: Int, onBack: () -> Unit) 
 				)
 				HorizontalDivider()
 			}
+		}
+	}
+}
+
+/** Which position means closed depends on how the door moves, so only the user can tell. */
+@Composable
+private fun TiltCard(view: ChannelView, closedWhenVertical: Boolean, onChange: (Boolean) -> Unit) {
+	Card(Modifier.fillMaxWidth().padding(16.dp)) {
+		Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+			Text(view.primary.resolve(), style = MaterialTheme.typography.headlineMedium, color = view.tone.color())
+			Text(stringResource(R.string.closed_when))
+			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				for ((vertical, label) in listOf(false to R.string.horizontal, true to R.string.vertical)) {
+					FilterChip(closedWhenVertical == vertical, { onChange(vertical) }, { Text(stringResource(label)) })
+				}
+			}
+			Hint(stringResource(R.string.closed_when_hint))
 		}
 	}
 }
@@ -397,10 +421,6 @@ private fun LanguageChoice() {
 		}
 	}
 }
-
-@Composable
-private fun Hint(text: String) =
-	Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun Centered(padding: PaddingValues, content: @Composable () -> Unit) {

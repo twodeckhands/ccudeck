@@ -93,40 +93,90 @@ object RegaParser {
 		return Inventory(categories.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }), channels)
 	}
 
-	fun programs(response: String): List<Program> {
-		val records = mutableListOf<String>()
+	/** One record per match of [start]. Free text may contain line breaks: such lines are glued back together. */
+	private fun records(response: String, start: Regex): List<String> {
+		val records = mutableListOf<StringBuilder>()
 		for (line in payload(response)) {
-			if (PROGRAM_START.containsMatchIn(line)) records += line
-			else if (records.isNotEmpty()) records[records.lastIndex] += "\n" + line
+			if (start.containsMatchIn(line)) records += StringBuilder(line)
+			else records.lastOrNull()?.append('\n')?.append(line)
 		}
-		return records.map { it.split('\t', limit = 8) }.filter { it.size == 8 }.map { f ->
+		return records.map { it.toString() }
+	}
+
+	fun programs(response: String): List<Program> =
+		records(response, PROGRAM_START).map { it.split('\t', limit = 8) }.filter { it.size == 8 }.map { f ->
 			Program(
 				id = f[1].toInt(),
 				name = f[2],
 				description = f[7].trim(),
 				isActive = f[3] == "true",
 				isInternal = f[4] == "false" || f[5] == "true",
-				lastRun = f[6].takeUnless { it.isBlank() || it.startsWith("1970") },
+				lastRun = timeOrNull(f[6]),
 			)
 		}.distinctBy { it.id }.sortedWith(compareBy<Program> { it.isInternal }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-	}
+
+	fun variables(response: String): List<Variable> =
+		records(response, VARIABLE_START).map { it.split('\t', limit = 17) }.filter { it.size == 17 }.map { f ->
+			val kind = when {
+				f[4] == ALARM_SUBTYPE -> VariableKind.Alarm
+				f[3].toIntOrNull() == ValueType.BOOL -> VariableKind.Logic
+				f[3].toIntOrNull() == ValueType.STRING -> VariableKind.Text
+				f[8].isNotEmpty() -> VariableKind.Choice
+				else -> VariableKind.Number
+			}
+			val isCut = (f[14].toIntOrNull() ?: 0) > VariableScripts.MAX_LENGTH
+			Variable(
+				id = f[1].toInt(),
+				name = f[2],
+				description = f[15].trim(),
+				kind = kind,
+				raw = f[16],
+				isCut = isCut,
+				unit = f[5],
+				min = f[6].toDoubleOrNull(),
+				max = f[7].toDoubleOrNull(),
+				options = when (kind) {
+					VariableKind.Logic, VariableKind.Alarm -> listOf(f[9], f[10])
+					VariableKind.Choice -> f[8].split(';')
+					VariableKind.Number, VariableKind.Text -> emptyList()
+				},
+				changed = timeOrNull(f[13]),
+				isInternal = f[11] == "false" || f[12] == "true",
+				isEditable = f[12] != "true" && !isCut,
+			)
+		}.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+	/** Alarms first, then the newest. */
+	fun messages(response: String): List<Message> = payload(response).mapNotNull { line ->
+		val f = line.split('\t')
+		val id = f.getOrNull(1)?.toIntOrNull()
+		when {
+			id == null -> null
+			f[0] == "A" && f.size == 5 -> Message(id, isAlarm = true, f[4], f[3], "", f[2], canConfirm = true)
+			f[0] == "S" && f.size == 10 -> Message(
+				id, isAlarm = false,
+				// Channel 0 stands for the device as a whole and often still has its factory name.
+				source = f[9].takeIf { f[7].endsWith(":0") && it.isNotEmpty() } ?: f[8],
+				reason = f[4].substringAfterLast('.'),
+				state = f[5].split(';').getOrNull(f[6].toIntOrNull() ?: -1).orEmpty(),
+				since = f[2],
+				canConfirm = (f[3].toIntOrNull() ?: 0) and 2 != 0,
+			)
+			else -> null
+		}
+	}.sortedWith(compareBy<Message> { !it.isAlarm }.thenByDescending { it.since })
 
 	fun acceptedCommands(response: String): Int = payload(response).firstOrNull()?.trim()?.toIntOrNull() ?: 0
 
-	fun values(response: String): Map<Int, DpValue> {
-		// A text variable may itself contain line breaks: glue such lines back together.
-		val records = mutableListOf<String>()
-		for (line in payload(response)) {
-			if (RECORD_START.containsMatchIn(line) || records.isEmpty()) records += line
-			else records[records.lastIndex] += "\n" + line
-		}
-		return records.mapNotNull { record ->
-			val id = record.substringBefore('\t').toIntOrNull() ?: return@mapNotNull null
-			val rest = record.substringAfter('\t', "")
-			id to DpValue(raw = rest.substringBeforeLast('\t', ""), timestamp = rest.substringAfterLast('\t'))
-		}.toMap()
+	fun values(response: String): Map<Int, DpValue> = records(response, VALUE_START).associate { record ->
+		val rest = record.substringAfter('\t')
+		record.substringBefore('\t').toInt() to DpValue(raw = rest.substringBeforeLast('\t', ""), timestamp = rest.substringAfterLast('\t'))
 	}
 
+	private fun timeOrNull(text: String) = text.takeUnless { it.isBlank() || it.startsWith("1970") }
+
+	private const val ALARM_SUBTYPE = "6"
 	private val PROGRAM_START = Regex("""^G\t\d+\t""")
-	private val RECORD_START = Regex("""^\d+\t""")
+	private val VARIABLE_START = Regex("""^V\t\d+\t""")
+	private val VALUE_START = Regex("""^\d+\t""")
 }

@@ -11,11 +11,14 @@ import app.ccudeck.data.Command
 import app.ccudeck.data.Datapoint
 import app.ccudeck.data.DpValue
 import app.ccudeck.data.Inventory
+import app.ccudeck.data.Message
 import app.ccudeck.data.Program
 import app.ccudeck.data.ReadBack
 import app.ccudeck.data.RegaClient
 import app.ccudeck.data.RegaParser
+import app.ccudeck.data.RegaValue
 import app.ccudeck.data.SettingsStore
+import app.ccudeck.data.Variable
 import app.ccudeck.data.parse
 import java.io.File
 import java.time.LocalTime
@@ -48,6 +51,10 @@ data class DeckState(
 	val commandError: CcuError? = null,
 	val updatedAt: LocalTime? = null,
 	val programs: List<Program>? = null,
+	val variables: List<Variable>? = null,
+	val messages: List<Message>? = null,
+	/** Pending alarm and service messages. */
+	val messageCount: Int = 0,
 )
 
 class DeckViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,8 +66,10 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	private val refreshNow = Channel<Unit>(Channel.CONFLATED)
 	private val started = Channel<String>(Channel.BUFFERED)
 	private val readBacks = mutableMapOf<Int, Job>()
-	private var activePolls = 0
+	private var openLists = 0
 	private val _showInternalPrograms = MutableStateFlow(app.settings.showInternalPrograms)
+	private val _showInternalVariables = MutableStateFlow(app.settings.showInternalVariables)
+	private val _closedWhenVertical = MutableStateFlow(app.settings.closedWhenVertical)
 
 	val state: StateFlow<DeckState> = _state.asStateFlow()
 	val config: StateFlow<CcuConfig> = app.settings.config
@@ -70,6 +79,10 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	val orderChanges: StateFlow<Int> = orderVersion.asStateFlow()
 
 	val showInternalPrograms: StateFlow<Boolean> = _showInternalPrograms.asStateFlow()
+	val showInternalVariables: StateFlow<Boolean> = _showInternalVariables.asStateFlow()
+
+	/** Channels of tilt sensors that count as closed when they are vertical. */
+	val closedWhenVertical: StateFlow<Set<Int>> = _closedWhenVertical.asStateFlow()
 
 	/** Names of programs that were just started. */
 	val startedPrograms = started.receiveAsFlow()
@@ -111,10 +124,22 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	suspend fun pollValues(datapoints: List<Datapoint>) {
 		val ids = datapoints.map { it.id }.distinct()
 		if (ids.isEmpty()) return
-		poll {
-			val fresh = app.client.values(ids)
-			_state.update { it.copy(values = it.values + fresh) }
+		openLists++
+		try {
+			poll { refreshValues(ids) }
+		} finally {
+			openLists--
 		}
+	}
+
+	/** A tiny request for pages that show nothing else from the CCU. */
+	suspend fun pollMessageCount() = poll { refreshValues(emptyList()) }
+
+	/** The number of messages comes along with every request, so it needs none of its own. */
+	private suspend fun refreshValues(ids: List<Int>) {
+		val fresh = app.client.values(ids + MESSAGE_COUNTS)
+		val count = MESSAGE_COUNTS.sumOf { fresh[it]?.raw?.toDoubleOrNull()?.toInt() ?: 0 }
+		_state.update { it.copy(values = it.values + fresh, messageCount = count) }
 	}
 
 	suspend fun pollPrograms() = poll {
@@ -122,9 +147,18 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		_state.update { it.copy(programs = programs) }
 	}
 
+	suspend fun pollVariables() = poll {
+		val variables = app.client.variables()
+		_state.update { it.copy(variables = variables) }
+	}
+
+	suspend fun pollMessages() = poll {
+		val messages = app.client.messages()
+		_state.update { it.copy(messages = messages, messageCount = messages.size) }
+	}
+
 	/** Repeats the request until cancelled. Slows down while the CCU does not answer. */
-	private suspend fun poll(request: suspend () -> Unit) = try {
-		activePolls++
+	private suspend fun poll(request: suspend () -> Unit) {
 		var failures = 0
 		while (true) {
 			val usedConfig = config.value
@@ -142,15 +176,13 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 			val pause = (interval shl failures.coerceAtMost(4)).coerceAtMost(maxOf(interval, MAX_BACKOFF_MS))
 			withTimeoutOrNull(pause) { refreshNow.receive() }
 		}
-	} finally {
-		activePolls--
 	}
 
 	fun send(command: Command) = execute {
 		app.client.send(listOf(command))
 		if (command.showImmediately) _state.update { s ->
 			val old = s.values[command.datapointId] ?: return@update s
-			s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.literal)))
+			s.copy(values = s.values + (command.datapointId to old.copy(raw = command.value.raw)))
 		}
 		readBack(command)
 	}
@@ -165,7 +197,7 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 				for (pause in readBack.pauses) {
 					delay(pause)
 					// Nobody is looking any more.
-					if (activePolls == 0) return@launch
+					if (openLists == 0) return@launch
 					val fresh = app.client.values(readBack.datapointIds)
 					_state.update { it.copy(values = it.values + fresh) }
 					if (readBack.isDone(fresh)) return@launch
@@ -188,6 +220,24 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		refreshSoon()
 	}
 
+	fun setVariable(variable: Variable, value: RegaValue) = execute {
+		app.client.send(listOf(Command(variable.id, value)))
+		_state.update { s -> s.copy(variables = s.variables?.map { if (it.id == variable.id) it.copy(raw = value.raw) else it }) }
+		refreshSoon()
+	}
+
+	fun confirmMessages(messages: List<Message>) = execute {
+		val ids = messages.filter { it.canConfirm }.map { it.id }.toSet()
+		if (ids.isEmpty()) return@execute
+		app.client.confirm(ids)
+		// Whatever is still pending comes back with the refresh.
+		_state.update { s ->
+			val left = s.messages?.filter { it.id !in ids }
+			s.copy(messages = left, messageCount = left?.size ?: s.messageCount)
+		}
+		refreshSoon()
+	}
+
 	private suspend fun refreshSoon() {
 		delay(1500)
 		refreshNow.trySend(Unit)
@@ -196,6 +246,16 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 	fun setShowInternalPrograms(show: Boolean) {
 		app.settings.showInternalPrograms = show
 		_showInternalPrograms.value = show
+	}
+
+	fun setShowInternalVariables(show: Boolean) {
+		app.settings.showInternalVariables = show
+		_showInternalVariables.value = show
+	}
+
+	fun setClosedWhenVertical(channelId: Int, vertical: Boolean) {
+		_closedWhenVertical.update { if (vertical) it + channelId else it - channelId }
+		app.settings.closedWhenVertical = _closedWhenVertical.value
 	}
 
 	private fun execute(action: suspend () -> Unit) {
@@ -236,5 +296,6 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 
 	private companion object {
 		const val MAX_BACKOFF_MS = 60_000L
+		val MESSAGE_COUNTS = listOf(Variable.ALARM_COUNT, Variable.SERVICE_COUNT)
 	}
 }

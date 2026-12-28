@@ -2,9 +2,13 @@ package app.ccudeck.data
 
 import java.util.Locale
 
-/** A value to write. Only typed values can end up in a script, never free text. */
+/** A value to write. Only typed values can end up in a script, and text only as a quoted string. */
 sealed interface RegaValue {
+	/** How the value is written in a script. */
 	val literal: String
+
+	/** How the CCU reports the value. */
+	val raw: String get() = literal
 
 	data class Flag(val value: Boolean) : RegaValue {
 		override val literal get() = value.toString()
@@ -14,8 +18,27 @@ sealed interface RegaValue {
 		override val literal get() = value.toString()
 	}
 
-	data class Decimal(val value: Double) : RegaValue {
-		override val literal: String get() = String.format(Locale.ROOT, "%.3f", value)
+	data class Decimal(val value: Double, val digits: Int = 3) : RegaValue {
+		override val literal: String get() = String.format(Locale.ROOT, "%.${digits}f", value)
+	}
+
+	data class Text(val value: String) : RegaValue {
+		override val raw get() = value
+
+		/** Everything that could end the string or start an escape sequence is escaped. */
+		override val literal: String
+			get() = buildString {
+				append('"')
+				for (c in value) when (c) {
+					'\\' -> append("\\\\")
+					'"' -> append("\\\"")
+					'\n' -> append("\\n")
+					'\r' -> append("\\r")
+					'\t' -> append("\\t")
+					else -> append(c)
+				}
+				append('"')
+			}
 	}
 }
 

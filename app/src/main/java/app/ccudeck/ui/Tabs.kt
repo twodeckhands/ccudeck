@@ -1,0 +1,114 @@
+package app.ccudeck.ui
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.ccudeck.DeckState
+import app.ccudeck.R
+
+enum class Tab(val route: String, @param:DrawableRes val icon: Int, @param:StringRes val label: Int, @param:StringRes val title: Int = label) {
+	Categories("categories", R.drawable.ic_category, R.string.categories),
+	Variables("variables", R.drawable.ic_data_object, R.string.variables, R.string.system_variables),
+	Programs("programs", R.drawable.ic_play_circle, R.string.programs),
+	Messages("messages", R.drawable.ic_notifications, R.string.messages),
+}
+
+@Composable
+fun DeckBottomBar(current: Tab, messageCount: Int, onSelect: (Tab) -> Unit) {
+	NavigationBar {
+		for (tab in Tab.entries) {
+			NavigationBarItem(
+				selected = tab == current,
+				onClick = { if (tab != current) onSelect(tab) },
+				icon = {
+					BadgedBox({ if (tab == Tab.Messages && messageCount > 0) Badge { Text("$messageCount") } }) {
+						Icon(painterResource(tab.icon), null)
+					}
+				},
+				label = { Text(stringResource(tab.label)) },
+			)
+		}
+	}
+}
+
+/** The common frame of the pages that show one list from the CCU. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TabScreen(
+	tab: Tab,
+	state: DeckState,
+	onTab: (Tab) -> Unit,
+	onSettings: () -> Unit,
+	snackbarHost: @Composable () -> Unit = {},
+	content: LazyListScope.() -> Unit,
+) = Scaffold(
+	topBar = {
+		TopAppBar(
+			title = { Text(stringResource(tab.title)) },
+			actions = { IconAction(R.drawable.ic_settings, R.string.settings, onSettings) },
+		)
+	},
+	bottomBar = { DeckBottomBar(tab, state.messageCount, onTab) },
+	snackbarHost = snackbarHost,
+) { padding ->
+	LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+		(state.commandError ?: state.error)?.let { item(key = "error") { ErrorCard(it) } }
+		content()
+	}
+}
+
+/** Normal entries first; internal ones follow under a heading of their own, if wanted. */
+fun <T> LazyListScope.entriesWithInternal(
+	all: List<T>,
+	isInternal: (T) -> Boolean,
+	key: (T) -> Any,
+	@StringRes switchLabel: Int,
+	@StringRes header: Int,
+	showInternal: Boolean,
+	onShowInternal: (Boolean) -> Unit,
+	row: @Composable (T) -> Unit,
+) {
+	val (internal, normal) = all.partition(isInternal)
+	item(key = "internal") {
+		ListItem(
+			headlineContent = { Text(stringResource(switchLabel)) },
+			supportingContent = {
+				Text(if (internal.isEmpty()) stringResource(R.string.no_internal) else stringResource(R.string.internal_count, internal.size))
+			},
+			trailingContent = { Switch(showInternal, onShowInternal, enabled = internal.isNotEmpty()) },
+		)
+		HorizontalDivider()
+	}
+	items(normal, key) { row(it) }
+	if (showInternal && internal.isNotEmpty()) {
+		item(key = "internal header") {
+			Text(
+				stringResource(header), Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
+				style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+			)
+		}
+		items(internal, key) { row(it) }
+	}
+}

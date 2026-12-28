@@ -49,10 +49,14 @@ fun DeckTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun rememberPresenter(): ChannelPresenter {
+fun rememberPresenter(closedWhenVertical: Set<Int> = emptySet()): ChannelPresenter {
 	val locale = LocalConfiguration.current.locales[0]
-	return remember(locale) { ChannelPresenter(locale) }
+	return remember(locale, closedWhenVertical) { ChannelPresenter(locale, closedWhenVertical) }
 }
+
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier) =
+	Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun UiText.resolve(): String = when (this) {
@@ -116,9 +120,9 @@ private fun CcuError.message(): Int = when (this) {
 	CcuError.NotConfigured -> R.string.error_not_configured
 }
 
-/** Categories that were never renamed carry a placeholder such as ${funcLight}. */
+/** Categories and variables that were never renamed carry a placeholder such as ${funcLight}. */
 @Composable
-fun categoryName(raw: String): String {
+fun ccuText(raw: String): String {
 	val id = when (raw.removeSurrounding("\${", "}")) {
 		"funcLight" -> R.string.func_light
 		"funcHeating" -> R.string.func_heating
@@ -130,6 +134,17 @@ fun categoryName(raw: String): String {
 		"funcButton" -> R.string.func_button
 		"funcCentral" -> R.string.func_central
 		"funcEnergy" -> R.string.func_energy
+		"sysVarPresence", "sysVarPresenceMsg" -> R.string.presence
+		"sysVarPresencePresent" -> R.string.present
+		"sysVarPresenceNotPresent" -> R.string.not_present
+		"sysVarAlarmMessages" -> R.string.alarm_messages
+		"sysVarAlarmMessagesCount" -> R.string.alarm_messages_count
+		"sysVarServiceMessages" -> R.string.service_messages
+		"sysVarServiceMessagesCount" -> R.string.service_messages_count
+		"sysVarAlarmZone1" -> R.string.alarm_zone
+		"sysVarAlarmZone1Msg" -> R.string.alarm_zone_message
+		"sysVarAlarmZone1Triggered" -> R.string.triggered
+		"sysVarAlarmZone1NotTriggered" -> R.string.not_triggered
 		else -> return raw
 	}
 	return stringResource(id)

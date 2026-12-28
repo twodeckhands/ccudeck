@@ -70,11 +70,23 @@ class SettingsStore(context: Context) {
 		get() = prefs.getBoolean("internal_programs", false)
 		set(value) = prefs.edit { putBoolean("internal_programs", value) }
 
-	fun order(categoryId: Int): List<Int> =
-		prefs.getString("order_$categoryId", null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
+	var showInternalVariables: Boolean
+		get() = prefs.getBoolean("internal_variables", false)
+		set(value) = prefs.edit { putBoolean("internal_variables", value) }
 
-	fun saveOrder(categoryId: Int, channelIds: List<Int>) = prefs.edit {
-		if (channelIds.isEmpty()) remove("order_$categoryId") else putString("order_$categoryId", channelIds.joinToString(","))
+	/** Channels of tilt sensors on doors that are closed when the sensor is vertical. */
+	var closedWhenVertical: Set<Int>
+		get() = ids("closed_when_vertical").toSet()
+		set(value) = saveIds("closed_when_vertical", value)
+
+	fun order(categoryId: Int): List<Int> = ids("order_$categoryId")
+
+	fun saveOrder(categoryId: Int, channelIds: List<Int>) = saveIds("order_$categoryId", channelIds)
+
+	private fun ids(key: String) = prefs.getString(key, null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
+
+	private fun saveIds(key: String, ids: Collection<Int>) = prefs.edit {
+		if (ids.isEmpty()) remove(key) else putString(key, ids.joinToString(","))
 	}
 
 	private companion object {

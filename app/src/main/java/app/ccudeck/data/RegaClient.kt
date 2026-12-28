@@ -57,6 +57,12 @@ class RegaClient(private val settings: SettingsStore) {
 
 	suspend fun setProgramActive(id: Int, active: Boolean) = expectAccepted(1, ProgramScripts.setActive(id, active))
 
+	suspend fun variables(): List<Variable> = parse { RegaParser.variables(run(VariableScripts.list)) }
+
+	suspend fun messages(): List<Message> = parse { RegaParser.messages(run(MessageScripts.list)) }
+
+	suspend fun confirm(messageIds: Collection<Int>) = expectAccepted(messageIds.size, MessageScripts.confirm(messageIds))
+
 	private suspend fun expectAccepted(count: Int, script: String) {
 		if (parse { RegaParser.acceptedCommands(run(script)) } != count) throw CcuException(CcuError.CommandRejected)
 	}

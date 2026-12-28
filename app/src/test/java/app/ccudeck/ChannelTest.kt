@@ -11,6 +11,7 @@ import app.ccudeck.data.ReadBack
 import app.ccudeck.data.RegaParser
 import app.ccudeck.data.RegaScripts
 import app.ccudeck.data.RegaValue
+import app.ccudeck.data.VariableKind
 import app.ccudeck.data.displayNames
 import app.ccudeck.ui.ChannelPresenter
 import app.ccudeck.ui.ChannelView
@@ -19,6 +20,7 @@ import app.ccudeck.ui.Tone
 import app.ccudeck.ui.UiText
 import app.ccudeck.ui.dropSlot
 import app.ccudeck.ui.localTime
+import app.ccudeck.ui.view
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -220,6 +222,80 @@ class ChannelTest {
 		assertEquals(listOf(false, true, true), programs.map { it.isInternal })
 		assertEquals(Program(5, "evening", "first\nsecond\tx", isActive = true, isInternal = false, lastRun = NOW), programs.first())
 		assertNull(programs[1].lastRun)
+	}
+
+	/** Variable rows: id|name|type|subtype|unit|min|max|list|name0|name1|visible|internal|time|length|description|value. */
+	private fun variables(vararg rows: String) =
+		RegaParser.variables(rows.joinToString("") { "V\t" + it.replace('|', '\t') + "\r\n" } + "END\r\n$TRAILER").associateBy { it.id }
+
+	@Test
+	fun `system variables of every kind`() {
+		val all = variables(
+			"1|Holiday|2|2|||||is false|is true|true|false|$NOW|4||true",
+			"2|Bell|2|6|||||quiet|rang|true|false|$NEVER|0||",
+			"3|Season|16|29||||Winter;Summer|||true|false|$NOW|1|half-years|1",
+			"4|Dew point|4|0|°C|-10|40||||false|false|$NOW|8||4.250000",
+			"5|Note|20|11|||||||true|false|$NOW|14||first\nsecond\tx",
+			"40|\${sysVarAlarmMessages}|4|0|||||||false|true|$NOW|8||2.000000",
+		)
+		assertEquals(
+			listOf(VariableKind.Logic, VariableKind.Alarm, VariableKind.Choice, VariableKind.Number, VariableKind.Text, VariableKind.Number),
+			(1..5).plus(40).map { all.getValue(it).kind },
+		)
+		assertEquals(listOf(1, 0, 1), (1..3).map { all.getValue(it).selected })
+		assertEquals(listOf("Winter", "Summer"), all.getValue(3).options)
+		assertEquals("half-years", all.getValue(3).description)
+		assertNull(all.getValue(2).changed)
+		assertEquals("first\nsecond\tx", all.getValue(5).raw)
+		assertEquals("hidden or internal", listOf(4, 40), all.values.filter { it.isInternal }.map { it.id }.sorted())
+		assertEquals("a cut text must not be saved", false, variables("6|List|20|11|||||||true|false|$NOW|5000||[1,2").getValue(6).isEditable)
+		assertEquals("hidden ones can be changed", listOf(40), all.values.filterNot { it.isEditable }.map { it.id })
+	}
+
+	@Test
+	fun `input for variables is checked`() {
+		val number = variables("4|Dew point|4|0|°C|-10|40||||true|false|$NOW|8||4.250000").getValue(4)
+		assertEquals("-3.500000", number.numberFrom(" -3,5 ")?.literal)
+		for (bad in listOf("", "x", "41", "NaN", "1.234,5")) assertNull(bad, number.numberFrom(bad))
+		assertEquals(RegaValue.Whole(1), variables("3|Season|16|29||||Winter;Summer|||true|false|$NOW|1||0").getValue(3).valueFor(1))
+		assertNull("not in ISO 8859-1", number.textFrom("5 €"))
+	}
+
+	@Test
+	fun `text cannot break out of its quotes`() {
+		val text = RegaValue.Text("a\"); dom.DeleteObject(1); (\"\\\nö")
+		assertEquals("\"a\\\"); dom.DeleteObject(1); (\\\"\\\\\\nö\"", text.literal)
+		assertEquals("a\"); dom.DeleteObject(1); (\"\\\nö", text.raw)
+		assertEquals("\"\\\\\"", RegaValue.Text("\\").literal)
+	}
+
+	@Test
+	fun `messages name the device and the reason`() {
+		val messages = RegaParser.messages(
+			"S\t11\t2026-01-01 10:00:00\t5\tHmIP-RF.ABC0000001:0.CONFIG_PENDING\t\ttrue\tABC0000001:0\tHmIP-STV ABC0000001:0\tGarage\r\n" +
+				"S\t12\t2026-01-02 10:00:00\t7\tBidCos-RF.ABC0000002:0.STICKY_UNREACH\t\ttrue\tABC0000002:0\tLamp:0\tLamp\r\n" +
+				"S\t13\t2026-01-01 09:00:00\t5\tBidCos-RF.ABC0000003:1.ERROR\tNO_ERROR;;;;;;;SABOTAGE\t7\tABC0000003:1\tWindow\tSensor\r\n" +
+				"A\t14\t2025-12-31 10:00:00\trang\tBell\r\nEND\r\n$TRAILER",
+		)
+		assertEquals("alarms first, then the newest", listOf("Bell", "Lamp", "Garage", "Window"), messages.map { it.source })
+		assertEquals("only writable reasons can be confirmed", listOf(true, true, false, false), messages.map { it.canConfirm })
+		assertEquals(
+			listOf(UiText.Plain("rang"), res(R.string.was_unreachable), res(R.string.config_pending), res(R.string.sabotage)),
+			messages.map { it.view().primary },
+		)
+		assertEquals(res(R.string.fault, "NEW_ERROR"), messages[1].copy(reason = "NEW_ERROR").view().primary)
+		assertTrue(RegaParser.messages("END\r\n$TRAILER").isEmpty())
+	}
+
+	@Test
+	fun `tilt sensors can count as closed when vertical`() {
+		fun shown(state: Int, type: String = "ACCELERATION_TRANSCEIVER") = channel(type, "STATE|16||CLOSED;TILTED;OPEN|$state").let { (c, v) ->
+			listOf(emptySet(), setOf(c.id)).map { ChannelPresenter(Locale.GERMANY, it).present(c, v).primary }
+		}
+		assertEquals(listOf(res(R.string.open), res(R.string.closed)), shown(2))
+		assertEquals(listOf(res(R.string.inclined), res(R.string.inclined)), shown(1))
+		assertEquals(listOf(res(R.string.closed), res(R.string.open)), shown(0))
+		assertEquals("window handles stay as they are", listOf(res(R.string.open), res(R.string.open)), shown(2, "ROTARY_HANDLE_TRANSCEIVER"))
 	}
 
 	@Test

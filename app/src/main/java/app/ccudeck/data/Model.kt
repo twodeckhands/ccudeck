@@ -35,6 +35,9 @@ data class Channel(
 
 	fun datapoint(name: String): Datapoint? = byName[name]
 
+	/** Reports CLOSED when horizontal and OPEN when vertical, which is the wrong way round for some doors. */
+	val isTiltSensor get() = type == "ACCELERATION_TRANSCEIVER" && datapoint("STATE") != null
+
 	/** What the channel list needs; leaves out technical datapoints to keep requests small. */
 	val listDatapoints: List<Datapoint> =
 		datapoints.filter { it.isReadable && (it.isSystemVariable || !TECHNICAL.containsMatchIn(it.name)) }

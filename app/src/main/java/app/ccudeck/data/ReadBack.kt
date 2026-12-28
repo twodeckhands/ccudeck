@@ -26,8 +26,7 @@ class ReadBack(channel: Channel, private val command: Command) {
 	}
 
 	private fun isReached(raw: String?): Boolean = when (val target = command.value) {
-		is RegaValue.Flag -> raw == target.literal
-		is RegaValue.Whole -> raw == target.literal
+		is RegaValue.Flag, is RegaValue.Whole, is RegaValue.Text -> raw == target.raw
 		is RegaValue.Decimal -> raw?.toDoubleOrNull()?.let { abs(it - target.value) < 0.006 } == true
 	}
 

@@ -29,7 +29,7 @@ data class ChannelView(
  * Turns the datapoints of a channel into what the list shows. It goes by channel type, not by device
  * model, and unknown types fall back to their readable values, so new devices are never "unsupported".
  */
-class ChannelPresenter(private val locale: Locale) {
+class ChannelPresenter(private val locale: Locale, private val closedWhenVertical: Set<Int> = emptySet()) {
 
 	fun present(channel: Channel, values: Map<Int, DpValue>): ChannelView {
 		val r = Reader(channel, values)
@@ -98,10 +98,16 @@ class ChannelPresenter(private val locale: Locale) {
 	}
 
 	private fun contact(r: Reader): ChannelView {
-		val state = r.enum("STATE") ?: r.bool("STATE")?.let { if (it) "OPEN" else "CLOSED" }
+		val reported = r.enum("STATE") ?: r.bool("STATE")?.let { if (it) "OPEN" else "CLOSED" }
+		val isSwapped = r.channel.isTiltSensor && r.channel.id in closedWhenVertical
+		val state = if (!isSwapped) reported else when (reported) {
+			"OPEN" -> "CLOSED"
+			"CLOSED" -> "OPEN"
+			else -> reported
+		}
 		val (text, tone) = when (state) {
 			"CLOSED" -> res(R.string.closed) to Tone.Neutral
-			"TILTED" -> res(R.string.tilted) to Tone.Active
+			"TILTED" -> res(if (r.channel.isTiltSensor) R.string.inclined else R.string.tilted) to Tone.Active
 			"OPEN" -> res(R.string.open) to Tone.Active
 			null -> NONE to Tone.Neutral
 			else -> UiText.Plain(state) to Tone.Neutral
@@ -270,7 +276,7 @@ class ChannelPresenter(private val locale: Locale) {
 
 	private fun integer(value: Double) = decimal(value, 0, 0)
 
-	private fun quantity(value: Double, maxDigits: Int, unit: String) =
+	fun quantity(value: Double, maxDigits: Int, unit: String) =
 		decimal(value, 0, maxDigits) + if (unit.isEmpty()) "" else "\u00A0$unit"
 
 	private fun decimal(value: Double, minDigits: Int, maxDigits: Int): String =
