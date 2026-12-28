@@ -180,7 +180,9 @@ class ChannelTest {
 	fun `programs with marks, line breaks and no run yet`() {
 		val programs = RegaParser.programs(
 			"G\t5\tevening\ttrue\ttrue\tfalse\t$NOW\tfirst\nsecond\tx\r\nG\t6\tCleanup\tfalse\ttrue\ttrue\t$NEVER\t\r\n" +
-				"G\t7\tAlarm\tfalse\tfalse\tfalse\t\t\r\nEND\r\n$TRAILER",
+				"G\t7\tAlarm\tfalse\tfalse\tfalse\t\t\r\n" +
+				// reported again by the list of internal programs
+				"G\t6\tCleanup\tfalse\ttrue\ttrue\t$NEVER\t\r\nEND\r\n$TRAILER",
 		)
 		assertEquals(listOf("Alarm", "Cleanup", "evening"), programs.map { it.name })
 		assertEquals(listOf(true, true, false), programs.map { it.isInternal })

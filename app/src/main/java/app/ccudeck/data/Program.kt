@@ -13,12 +13,19 @@ data class Program(
 )
 
 object ProgramScripts {
-	/** The description comes last because it is free text and may contain line breaks. */
+	/**
+	 * EnumUsedIDs() leaves out internal programs, so they come from a list of their own, as in the CCU's
+	 * web page. The description is last because it is free text and may contain line breaks.
+	 */
 	val list = """
 		string T = "\t"; string i; object o;
 		foreach(i, dom.GetObject(ID_PROGRAMS).EnumUsedIDs()) {
 		  o = dom.GetObject(i);
 		  if (o) { WriteLine("G" # T # i # T # o.Name() # T # o.Active() # T # o.Visible() # T # o.Internal() # T # o.ProgramLastExecuteTime() # T # o.PrgInfo()); }
+		}
+		foreach(i, dom.GetObject(ID_PROGRAMS).EnumEnabledInternalIDs()) {
+		  o = dom.GetObject(i);
+		  if (o) { WriteLine("G" # T # i # T # o.Name() # T # o.Active() # T # o.Visible() # T # "true" # T # o.ProgramLastExecuteTime() # T # o.PrgInfo()); }
 		}
 		WriteLine("END");
 	""".trimIndent()
