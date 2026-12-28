@@ -1,0 +1,51 @@
+! Read-only inventory of a CCU3. Output: one tab-separated record per line.
+! Uses only Value()/Timestamp(), which read the ReGa cache (no radio traffic).
+! Values of string type (20) are left out on purpose.
+string T = "\t";
+string sId; string sSub; string sDp; object o; object oSub; object oDp; string sVal;
+
+foreach(sId, dom.GetObject(ID_INTERFACES).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) { WriteLine("I" # T # sId # T # o.Name()); }
+}
+foreach(sId, dom.GetObject(ID_ROOMS).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) { WriteLine("R" # T # sId # T # o.Name() # T # o.EnumUsedIDs()); }
+}
+foreach(sId, dom.GetObject(ID_FUNCTIONS).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) { WriteLine("F" # T # sId # T # o.Name() # T # o.EnumUsedIDs()); }
+}
+foreach(sId, dom.GetObject(ID_PROGRAMS).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) { WriteLine("G" # T # sId # T # o.Name() # T # o.Active() # T # o.Visible()); }
+}
+foreach(sId, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) {
+    sVal = "";
+    if (o.ValueType() != 20) { sVal = o.Value(); }
+    WriteLine("V" # T # sId # T # o.Name() # T # o.ValueType() # T # o.ValueSubType() # T # o.ValueUnit() # T # o.ValueMin() # T # o.ValueMax() # T # o.ValueList() # T # o.ValueName0() # T # o.ValueName1() # T # o.Visible() # T # sVal # T # o.Timestamp());
+  }
+}
+foreach(sId, dom.GetObject(ID_DEVICES).EnumUsedIDs()) {
+  o = dom.GetObject(sId);
+  if (o) {
+    WriteLine("D" # T # sId # T # o.Name() # T # o.Address() # T # o.HssType() # T # o.Interface() # T # o.ReadyConfig());
+    foreach(sSub, o.Channels().EnumUsedIDs()) {
+      oSub = dom.GetObject(sSub);
+      if (oSub) {
+        WriteLine("C" # T # sSub # T # sId # T # oSub.Name() # T # oSub.Address() # T # oSub.HssType() # T # oSub.ChnDirection() # T # oSub.Visible());
+        foreach(sDp, oSub.DPs().EnumUsedIDs()) {
+          oDp = dom.GetObject(sDp);
+          if (oDp) {
+            sVal = "";
+            if (oDp.ValueType() != 20) { sVal = oDp.Value(); }
+            WriteLine("P" # T # sDp # T # sSub # T # oDp.Name() # T # oDp.ValueType() # T # oDp.ValueSubType() # T # oDp.Operations() # T # oDp.ValueUnit() # T # oDp.ValueMin() # T # oDp.ValueMax() # T # oDp.ValueList() # T # sVal # T # oDp.Timestamp());
+          }
+        }
+      }
+    }
+  }
+}
+WriteLine("END");

@@ -1,0 +1,147 @@
+package app.ccudeck
+
+import app.ccudeck.data.Channel
+import app.ccudeck.data.DpValue
+import app.ccudeck.data.IncompleteResponseException
+import app.ccudeck.data.RegaParser
+import app.ccudeck.data.displayNames
+import app.ccudeck.ui.ChannelPresenter
+import app.ccudeck.ui.ChannelView
+import app.ccudeck.ui.Tone
+import app.ccudeck.ui.UiText
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val NOW = "2026-01-02 03:04:05"
+private const val NEVER = "1970-01-01 01:00:00"
+private const val TRAILER = "<xml><exec>/tclrega.exe</exec><sessionId></sessionId></xml>"
+private const val STATUS = "NORMAL;UNKNOWN;OVERFLOW"
+
+class ChannelTest {
+	private val presenter = ChannelPresenter(Locale.GERMANY)
+
+	/** Datapoint rows: name|valueType|unit|enum|value, optionally |timestamp. Goes through the real parser. */
+	private fun channel(type: String, vararg rows: String): Pair<Channel, Map<Int, DpValue>> {
+		val fields = rows.map { it.split('|') }
+		val structure = buildString {
+			append("F\t1\tTest\t10\r\nC\t10\tDemo\tABC0000001:1\t$type\tDEMO-DEVICE\tDemo device\r\n")
+			fields.forEachIndexed { i, f ->
+				val name = if (f[0].startsWith("$")) f[0].drop(1) else "HmIP-RF.ABC0000001:1.${f[0]}"
+				append("P\t${100 + i}\t10\t$name\t${f[1]}\t5\t${f[2]}\t${f[3]}\r\n")
+			}
+			append("END\r\n$TRAILER")
+		}
+		val values = fields.withIndex().joinToString("", postfix = "END\r\n$TRAILER") { (i, f) ->
+			"${100 + i}\t${f[4]}\t${f.getOrElse(5) { NOW }}\r\n"
+		}
+		return RegaParser.inventory(structure).channels.getValue(10) to RegaParser.values(values)
+	}
+
+	private fun present(type: String, vararg rows: String): ChannelView = channel(type, *rows).let { (c, v) -> presenter.present(c, v) }
+
+	private fun res(id: Int, vararg args: Any) = UiText.Res(id, args.toList())
+
+	@Test
+	fun `incomplete answers are rejected`() {
+		assertThrows(IncompleteResponseException::class.java) { RegaParser.inventory("F\t1\tLight\t10\r\n$TRAILER") }
+		assertThrows(IncompleteResponseException::class.java) { RegaParser.values("") }
+	}
+
+	@Test
+	fun `text values may contain line breaks and tabs`() {
+		val values = RegaParser.values("7\tfirst\nsecond\tx\t$NOW\r\n8\ttrue\t$NOW\r\nEND\r\n$TRAILER")
+		assertEquals(DpValue("first\nsecond\tx", NOW), values[7])
+		assertEquals(DpValue("true", NOW), values[8])
+	}
+
+	@Test
+	fun `contacts report bool or enum depending on generation`() {
+		assertEquals(res(R.string.open), present("SHUTTER_CONTACT", "STATE|2|||true").primary)
+		assertEquals(res(R.string.closed), present("SHUTTER_CONTACT", "STATE|16||CLOSED;OPEN|0").primary)
+		assertEquals(res(R.string.tilted), present("ROTARY_HANDLE_TRANSCEIVER", "STATE|16||CLOSED;TILTED;OPEN|1").primary)
+	}
+
+	@Test
+	fun `channel numbers are hidden unless names become ambiguous`() {
+		val (template) = channel("SWITCH")
+		val names = displayNames(listOf("Lamp:3", "Sensor:1", "Sensor:3", "Plain").mapIndexed { i, n -> template.copy(id = i, name = n) })
+		assertEquals(listOf("Lamp", "Sensor:1", "Sensor:3", "Plain"), names.values.toList())
+	}
+
+	@Test
+	fun `sabotage is found behind empty enum entries`() {
+		val view = present("SHUTTER_CONTACT", "STATE|2|||false", "ERROR|16||NO_ERROR;;;;;;;SABOTAGE|7")
+		assertEquals(Tone.Warning, view.tone)
+		assertTrue(res(R.string.sabotage) in view.details)
+	}
+
+	@Test
+	fun `cover level`() {
+		assertEquals(res(R.string.open), present("BLIND", "LEVEL|4|100%||1.000000").primary)
+		assertEquals(res(R.string.closed), present("SHUTTER_VIRTUAL_RECEIVER", "LEVEL|4|100%||0.000000").primary)
+		assertEquals(UiText.Plain("35\u00A0%"), present("BLIND", "LEVEL|4|100%||0.350000").primary)
+	}
+
+	@Test
+	fun `classic and HmIP thermostats use different datapoints`() {
+		val classic = present(
+			"THERMALCONTROL_TRANSMIT", "ACTUAL_TEMPERATURE|4|°C||18.700000", "SET_TEMPERATURE|4|°C||16.000000",
+			"CONTROL_MODE|16||AUTO-MODE;MANU-MODE;PARTY-MODE;BOOST-MODE|0", "ACTUAL_HUMIDITY|4|%||62.000000",
+		)
+		assertEquals(UiText.Plain("18,7\u00A0°C"), classic.primary)
+		assertEquals(listOf(res(R.string.target, "16,0\u00A0°C"), res(R.string.mode_auto), res(R.string.humidity, "62")), classic.details)
+
+		val hmip = present(
+			"HEATING_CLIMATECONTROL_TRANSCEIVER", "ACTUAL_TEMPERATURE|4|°C||11.300000", "SET_POINT_TEMPERATURE|4|°C||4.500000",
+			"SET_POINT_MODE|16|||1", "LEVEL|4|||0.420000", "VALVE_STATE|16||STATE_NOT_AVAILABLE;RUN_TO_START|1",
+			"WINDOW_STATE|16||CLOSED;OPEN|1",
+		)
+		assertEquals(
+			listOf(res(R.string.target_off), res(R.string.mode_manual), res(R.string.valve, "42"), res(R.string.window_open)),
+			hmip.details,
+		)
+	}
+
+	@Test
+	fun `meter shows power and energy`() {
+		val power = present("ENERGIE_METER_TRANSMITTER", "POWER|4|W||744.000000", "GAS_FLOW|4|m3/h||0.000000|$NEVER")
+		assertEquals(UiText.Plain("744\u00A0W"), power.primary)
+		assertTrue(power.details.isEmpty())
+		val energy = present("ENERGIE_METER_TRANSMITTER", "ENERGY_COUNTER|4|Wh||14250500.000000", "ENERGY_COUNTER_STATUS|16||$STATUS|0")
+		assertEquals(UiText.Plain("14.250,5\u00A0kWh"), energy.primary)
+	}
+
+	@Test
+	fun `values flagged unknown or never received are not shown as zero`() {
+		val unknown = present("ENERGIE_METER_TRANSMITTER", "ENERGY_COUNTER|4|Wh||0.000000", "ENERGY_COUNTER_STATUS|16||$STATUS|1")
+		assertEquals(ChannelPresenter.NONE, unknown.primary)
+		assertEquals(ChannelPresenter.NONE, present("CLIMATE_TRANSCEIVER", "ACTUAL_TEMPERATURE|4|°C||0.000000|$NEVER").primary)
+	}
+
+	@Test
+	fun `temperature-only sensor such as ELV-SH-PTI2`() {
+		val view = present("CLIMATE_TRANSCEIVER", "ACTUAL_TEMPERATURE|4|°C||9.600000", "ACTUAL_TEMPERATURE_STATUS|16||$STATUS|0")
+		assertEquals(UiText.Plain("9,6\u00A0°C"), view.primary)
+	}
+
+	@Test
+	fun `smoke alarm outranks low battery`() {
+		assertEquals(Tone.Alert, present("SMOKE_DETECTOR", "STATE|2|||true", "LOWBAT|2|||true").tone)
+	}
+
+	@Test
+	fun `attached system variables are listed`() {
+		val view = present("SWITCH", "STATE|2|||true", "\$Fan auto|2|||false")
+		assertEquals(listOf(res(R.string.labelled, "Fan auto", res(R.string.no))), view.details)
+	}
+
+	@Test
+	fun `unknown channel types fall back to their values`() {
+		val view = present("FUTURE_SENSOR", "CONCENTRATION|16|ppm||612", "CONCENTRATION_STATUS|16||$STATUS|0", "QUALITY|16||GOOD;BAD|0")
+		assertEquals(UiText.Plain("612\u00A0ppm"), view.primary)
+		assertEquals(listOf(UiText.Plain("QUALITY: GOOD")), view.details)
+	}
+}

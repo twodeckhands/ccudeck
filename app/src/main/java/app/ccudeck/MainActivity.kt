@@ -1,0 +1,122 @@
+package app.ccudeck
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.ccudeck.ui.CategoriesScreen
+import app.ccudeck.ui.CategoryScreen
+import app.ccudeck.ui.ChannelScreen
+import app.ccudeck.ui.DeckTheme
+import app.ccudeck.ui.SettingsScreen
+
+class MainActivity : ComponentActivity() {
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		enableEdgeToEdge()
+		setContent {
+			DeckTheme {
+				Surface(Modifier.fillMaxSize()) {
+					LocalNetworkGate { DeckNavigation() }
+				}
+			}
+		}
+	}
+}
+
+@Composable
+private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
+	val nav = rememberNavController()
+	LaunchedEffect(Unit) { viewModel.start() }
+	val idArgument = listOf(navArgument("id") { type = NavType.IntType })
+	NavHost(nav, startDestination = "categories") {
+		composable("categories") {
+			CategoriesScreen(viewModel, onOpen = { nav.navigate("category/$it") }, onSettings = { nav.navigate("settings") })
+		}
+		composable("category/{id}", idArgument) { entry ->
+			CategoryScreen(viewModel, entry.arguments!!.getInt("id"), onOpen = { nav.navigate("channel/$it") }, onBack = nav::navigateUp)
+		}
+		composable("channel/{id}", idArgument) { entry ->
+			ChannelScreen(viewModel, entry.arguments!!.getInt("id"), onBack = nav::navigateUp)
+		}
+		composable("settings") { SettingsScreen(viewModel, onBack = nav::navigateUp) }
+	}
+}
+
+/**
+ * From Android 17 on, apps need permission to reach devices on the local network. Without it,
+ * connections merely time out, so the app asks up front instead of showing a misleading error.
+ */
+@Composable
+private fun LocalNetworkGate(content: @Composable () -> Unit) {
+	if (Build.VERSION.SDK_INT < 37) return content()
+	val context = LocalContext.current
+	fun isGranted() =
+		ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+	var granted by remember { mutableStateOf(isGranted()) }
+	var denied by remember { mutableStateOf(false) }
+	val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+		granted = it
+		denied = !it
+	}
+	LifecycleResumeEffect(Unit) {
+		granted = isGranted()
+		onPauseOrDispose { }
+	}
+	if (granted) return content()
+
+	Column(
+		Modifier.fillMaxSize().padding(32.dp),
+		verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+		horizontalAlignment = Alignment.CenterHorizontally,
+	) {
+		Text(stringResource(R.string.permission_title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+		Text(stringResource(R.string.permission_text), textAlign = TextAlign.Center)
+		Button(onClick = { request.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
+			Text(stringResource(R.string.permission_button))
+		}
+		if (denied) {
+			TextButton(onClick = {
+				context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+			}) { Text(stringResource(R.string.permission_settings)) }
+		}
+	}
+}

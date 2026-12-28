@@ -1,0 +1,111 @@
+package app.ccudeck.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.edit
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class CcuConfig(
+	val host: String = DEFAULT_HOST,
+	val encrypted: Boolean = false,
+	val username: String = "",
+	val password: String = "",
+	val refreshSeconds: Int = 10,
+) {
+	/** Credentials must never travel unencrypted. */
+	val useHttps get() = encrypted || username.isNotEmpty()
+
+	companion object {
+		const val DEFAULT_HOST = "ccu3-webui"
+	}
+}
+
+class SettingsStore(context: Context) {
+	private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+	private val _config = MutableStateFlow(load())
+	val config: StateFlow<CcuConfig> = _config.asStateFlow()
+
+	private val _certificate = MutableStateFlow(prefs.getString(KEY_CERT, null))
+
+	/** SHA-256 of the CCU certificate seen on the first encrypted connection. */
+	val certificate: StateFlow<String?> = _certificate.asStateFlow()
+
+	private fun load() = CcuConfig(
+		host = prefs.getString("host", null) ?: CcuConfig.DEFAULT_HOST,
+		encrypted = prefs.getBoolean("encrypted", false),
+		username = prefs.getString("username", null).orEmpty(),
+		password = prefs.getString("password", null)?.let(SecretBox::open).orEmpty(),
+		refreshSeconds = prefs.getInt("refresh", 10),
+	)
+
+	fun save(config: CcuConfig) {
+		if (config.host != _config.value.host) rememberCertificate(null)
+		prefs.edit {
+			putString("host", config.host)
+			putBoolean("encrypted", config.encrypted)
+			putString("username", config.username)
+			if (config.password.isEmpty()) remove("password") else putString("password", SecretBox.seal(config.password))
+			putInt("refresh", config.refreshSeconds)
+		}
+		_config.value = config
+	}
+
+	fun rememberCertificate(fingerprint: String?) {
+		prefs.edit { if (fingerprint == null) remove(KEY_CERT) else putString(KEY_CERT, fingerprint) }
+		_certificate.value = fingerprint
+	}
+
+	fun order(categoryId: Int): List<Int> =
+		prefs.getString("order_$categoryId", null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
+
+	fun saveOrder(categoryId: Int, channelIds: List<Int>) = prefs.edit {
+		if (channelIds.isEmpty()) remove("order_$categoryId") else putString("order_$categoryId", channelIds.joinToString(","))
+	}
+
+	private companion object {
+		const val KEY_CERT = "certificate"
+	}
+}
+
+/** Encrypts the CCU password with a key that never leaves the Android Keystore. */
+private object SecretBox {
+	private const val ALIAS = "ccu-credentials"
+	private const val TRANSFORMATION = "AES/GCM/NoPadding"
+	private const val IV_BYTES = 12
+
+	private fun key(): SecretKey {
+		val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+		(store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+		return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+			init(
+				KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+					.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+					.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+					.build(),
+			)
+			generateKey()
+		}
+	}
+
+	fun seal(text: String): String {
+		val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+		return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray()), Base64.NO_WRAP)
+	}
+
+	/** Returns null if the key is gone (e.g. after a device migration); the user then logs in again. */
+	fun open(sealed: String): String? = runCatching {
+		val bytes = Base64.decode(sealed, Base64.NO_WRAP)
+		val cipher = Cipher.getInstance(TRANSFORMATION)
+		cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES))
+		String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES))
+	}.getOrNull()
+}
