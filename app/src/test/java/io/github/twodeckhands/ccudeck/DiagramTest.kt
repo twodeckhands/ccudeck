@@ -6,6 +6,7 @@ import io.github.twodeckhands.ccudeck.data.DiagramSource
 import io.github.twodeckhands.ccudeck.data.Recording
 import io.github.twodeckhands.ccudeck.ui.Period
 import io.github.twodeckhands.ccudeck.ui.Scale
+import io.github.twodeckhands.ccudeck.ui.TimeWindow
 import io.github.twodeckhands.ccudeck.ui.chartData
 import io.github.twodeckhands.ccudeck.ui.timeTicks
 import java.io.ByteArrayOutputStream
@@ -214,10 +215,102 @@ class DiagramTest {
 		val start = ZonedDateTime.of(2026, 3, 28, 20, 0, 0, 0, BERLIN)
 		assertEquals(
 			listOf(0, 6, 12, 18),
-			timeTicks(Period.Day, start.toEpochSecond(), start.plusHours(24).toEpochSecond(), BERLIN).map { it.hour },
+			timeTicks(start.toEpochSecond(), start.plusHours(24).toEpochSecond(), BERLIN).map { it.hour },
 		)
-		val year = timeTicks(Period.Year, start.toEpochSecond(), start.plusDays(366).toEpochSecond(), BERLIN)
+		val year = timeTicks(start.toEpochSecond(), start.plusDays(366).toEpochSecond(), BERLIN)
 		assertEquals(listOf(5, 7, 9, 11, 1, 3), year.map { it.monthValue })
 		assertEquals(listOf(1), year.map { it.dayOfMonth }.distinct())
+	}
+
+	@Test
+	fun `there are always some time labels, but not too many`() {
+		val start = ZonedDateTime.of(2026, 3, 28, 20, 7, 0, 0, BERLIN).toEpochSecond()
+		var width = 3600L
+		while (width < 1830 * 86_400L) {
+			val ticks = timeTicks(start, start + width, BERLIN)
+			assertEquals("$width s: ${ticks.size}", true, ticks.size in 2..11)
+			assertEquals("$width s", ticks.map { it.toEpochSecond() }.sorted().distinct(), ticks.map { it.toEpochSecond() })
+			width = width * 11 / 10
+		}
+	}
+
+	/** As on a CCU: 3 days, 1 month, 1 year and 5 years. */
+	private fun fullRecording(type: String = "GAUGE", value: (Long) -> Double) = Recording.read(
+		ByteBuffer.wrap(
+			file(end, listOf("ABC0000001:1_1" to type), listOf(1 to 1728, 12 to 1488, 144 to 1464, 576 to 1830).map { Triple("AVERAGE", it.first, it.second) }) { _, time -> value(time) },
+		),
+	)!!
+
+	@Test
+	fun `zooming keeps the time under the fingers and stays within the recording`() {
+		val recording = fullRecording { 1.0 }
+		val day = TimeWindow(end - 86_400.0, end.toDouble())
+		val closer = day.moved(focus = 0.25f, shift = 0f, zoom = 2f, recording)
+		assertEquals(43_200.0, closer.width, 1e-6)
+		assertEquals("still a quarter from the left", day.start + 21_600, closer.start + closer.width / 4, 1e-6)
+
+		val aside = closer.moved(focus = 0f, shift = 0.5f, zoom = 1f, recording)
+		assertEquals("moving right shows earlier times", closer.start - 21_600, aside.start, 1e-6)
+		assertEquals(closer.width, aside.width, 1e-6)
+		assertEquals("not into the future", day, day.moved(0f, -0.5f, 1f, recording))
+
+		var slow = closer
+		repeat(1000) { slow = slow.moved(0f, 0.00001f, 1f, recording) }
+		assertEquals("small steps add up", closer.start - 432, slow.start, 0.5)
+
+		assertEquals("no closer than an hour", 3600.0, day.moved(1f, 0f, 1000f, recording).width, 1e-6)
+		val longAgo = TimeWindow(end - 100 * 86_400.0, end - 80 * 86_400.0)
+		assertEquals("twelve values of six hours each", 3 * 86_400.0, longAgo.moved(0.5f, 0f, 1000f, recording).width, 1e-6)
+		assertEquals("moving on does not widen it", 3600.0, TimeWindow(end - 3600.0, end.toDouble()).moved(0f, 2000f, 1f, recording).width, 1e-6)
+
+		val all = day.moved(0.5f, 0f, 0.0001f, recording)
+		assertEquals(TimeWindow(recording.oldest.toDouble(), end.toDouble()), all)
+	}
+
+	@Test
+	fun `points get closer when zooming in`() {
+		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "POWER", "W")))
+		val recording = fullRecording { (it - end).toDouble() }
+		fun shown(from: Double, to: Double) = chartData(diagram, recording, TimeWindow(end - from * 86_400, end - to * 86_400), BERLIN)
+		assertEquals(listOf(150L, 1800L, 7200L, 86_400L, 604_800L), Period.entries.map { chartData(diagram, recording, it, 0, BERLIN).span })
+		assertEquals("a day last month", 1800L, shown(20.0, 19.0).span)
+		assertEquals("a day last spring", 21_600L, shown(300.0, 299.0).span)
+		assertEquals("four months", 86_400L, shown(300.0, 180.0).span)
+		for ((from, to) in listOf(1.0 to 0.0, 2.5 to 2.4, 20.0 to 19.0, 300.0 to 290.0, 1500.0 to 1000.0)) {
+			val data = shown(from, to)
+			val plot = data.panels.single().plots.single()
+			assertEquals("$from: the values belong to their times", (data.start - end).toDouble(), plot.minimum!!, 1.5 * data.span)
+			assertEquals("$from", (data.end - end).toDouble(), plot.maximum!!, 1.5 * data.span)
+			val row = data.rowAt((data.start + data.end) / 2)!!
+			assertEquals("$from", (data.middle(row) - end).toDouble(), plot.mean[row], data.span.toDouble())
+		}
+		val between = shown(300.01, 300.0)
+		assertEquals("the line still passes through", true, between.panels.single().scale(null).max > between.panels.single().scale(null).min + 1000)
+		assertNull("but there is no value to name", between.rowAt(between.start))
+	}
+
+	@Test
+	fun `gaps are bridged beyond the edges`() {
+		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "POWER", "W")))
+		// A report every two hours.
+		val recording = fullRecording { time -> if ((end - time) % 7200 == 0L) (end - time) / 3600.0 else Double.NaN }
+		val plot = chartData(diagram, recording, TimeWindow(end - 7.5 * 3600, end - 6.5 * 3600), BERLIN).panels.single().plots.single()
+		assertEquals(false, plot.isEmpty)
+		assertEquals(6.5, plot.minimum!!, 0.1)
+		assertEquals(7.5, plot.maximum!!, 0.1)
+	}
+
+	@Test
+	fun `zoomed counters show whole columns and the total of the section`() {
+		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "RAIN_COUNTER", "mm")))
+		// 1 mm per hour.
+		val recording = fullRecording("COUNTER") { 1 / 3600.0 }
+		fun plot(from: Double, to: Double) = chartData(diagram, recording, TimeWindow(end - from * 3600, end - to * 3600), BERLIN).panels.single().plots.single()
+		val hours = plot(5.5, 2.5)
+		assertEquals(listOf(1.0, 1.0, 1.0, 1.0), hours.bars!!.map { Math.round(it.amount * 1e6) / 1e6 })
+		assertEquals(3.0, hours.total!!, 1e-6)
+		val old = plot(100 * 24.0, 99 * 24.0)
+		assertEquals("no hours made up from values every six hours", listOf(24L, 24L), old.bars!!.map { Math.round(it.amount) })
+		assertEquals(24.0, old.total!!, 1e-6)
 	}
 }

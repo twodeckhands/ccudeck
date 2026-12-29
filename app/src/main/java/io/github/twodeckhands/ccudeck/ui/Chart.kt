@@ -1,5 +1,11 @@
 package io.github.twodeckhands.ccudeck.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -9,7 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
@@ -26,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,12 +46,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.time.Instant
-import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Eight hues that people with colour vision deficiencies can tell from their neighbours, chosen separately for
@@ -82,22 +87,24 @@ private class Area(val data: ChartData, val scale: Scale, val rect: Rect) {
 
 /**
  * One panel with its axes. A tap or a horizontal swipe moves the [cursor], a point in time; vertical swipes are left
- * to the page. The cursor is only read while drawing, so that moving it does not lay out all lines again.
+ * to the page. Two fingers call [onMove] with the arguments of [TimeWindow.moved]; one finger does too if the diagram
+ * [isZoomed] and has no cursor. The cursor is only read while drawing, so that moving it does not lay out all lines again.
  */
 @Composable
 fun Chart(
 	panel: Panel,
 	data: ChartData,
-	period: Period,
 	highlighted: Int?,
 	cursor: MutableState<Long?>,
 	description: String,
 	height: Dp,
+	isZoomed: Boolean,
+	onMove: (focus: Float, shift: Float, zoom: Float) -> Unit,
 ) {
-	val zone = ZoneId.systemDefault()
 	val locale = LocalConfiguration.current.locales[0]
 	val presenter = rememberPresenter()
-	val measurer = rememberTextMeasurer()
+	// Room for the labels of all panels.
+	val measurer = rememberTextMeasurer(cacheSize = 64)
 	val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
 	val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 	val mutedColor = MaterialTheme.colorScheme.outlineVariant
@@ -105,6 +112,9 @@ fun Chart(
 	val surface = MaterialTheme.colorScheme.surface
 	val styles = panel.plots.map { it.style() }
 	val area = remember { Ref<Area>() }
+	// The gestures must not start anew when the diagram changes under the fingers.
+	val currentIsZoomed by rememberUpdatedState(isZoomed)
+	val currentOnMove by rememberUpdatedState(onMove)
 
 	Spacer(
 		Modifier.fillMaxWidth().height(height)
@@ -113,9 +123,17 @@ fun Chart(
 				detectTapGestures { at -> cursor.value = if (cursor.value == null) area.value?.time(at.x) else null }
 			}
 			.pointerInput(cursor) {
-				detectHorizontalDragGestures { change, _ ->
+				detectHorizontalDragGestures { change, amount ->
 					change.consume()
-					cursor.value = area.value?.time(change.position.x)
+					val plotArea = area.value ?: return@detectHorizontalDragGestures
+					if (currentIsZoomed && cursor.value == null) currentOnMove(0f, amount / plotArea.rect.width, 1f)
+					else cursor.value = plotArea.time(change.position.x)
+				}
+			}
+			.pointerInput(Unit) {
+				detectTwoFingers { center, pan, zoom ->
+					val rect = area.value?.rect ?: return@detectTwoFingers
+					currentOnMove((center - rect.left) / rect.width, pan / rect.width, zoom)
 				}
 			}
 			.drawWithCache {
@@ -124,8 +142,8 @@ fun Chart(
 				val yLabels = labels(scale)
 				// The same for all panels, so that equal times are below each other.
 				val axisWidth = data.panels.maxOf { other -> labels(other.scale(highlighted)).maxOf { it.size.width } }
-				val ticks = timeTicks(period, data.start, data.end, zone)
-				val xLabels = ticks.map { measurer.measure(tickLabel(it, period, locale), labelStyle) }
+				val ticks = data.ticks
+				val xLabels = ticks.map { measurer.measure(tickLabel(it, data.width, locale), labelStyle) }
 				val lineHeight = yLabels.first().size.height
 				val plotArea = Area(
 					data, scale,
@@ -164,6 +182,32 @@ fun Chart(
 				}
 			},
 	)
+}
+
+/** Reports horizontal movements of two fingers and takes them away from everything else, such as scrolling the page. */
+private suspend fun PointerInputScope.detectTwoFingers(onMove: (center: Float, pan: Float, zoom: Float) -> Unit) = awaitEachGesture {
+	awaitFirstDown(requireUnconsumed = false)
+	var hasTwo = false
+	var isMoving = false
+	var totalZoom = 1f
+	var totalPan = 0f
+	do {
+		val event = awaitPointerEvent()
+		if (event.changes.count { it.pressed } >= 2) {
+			hasTwo = true
+			val zoom = event.calculateZoom()
+			val pan = event.calculatePan().x
+			if (!isMoving) {
+				// Fingers never rest completely.
+				totalZoom *= zoom
+				totalPan += pan
+				isMoving = abs(1 - totalZoom) * event.calculateCentroidSize(useCurrent = false) > viewConfiguration.touchSlop || abs(totalPan) > viewConfiguration.touchSlop
+			}
+			if (isMoving) onMove(event.calculateCentroid(useCurrent = false).x, pan, zoom)
+		}
+		// Also the finger that stays a little longer.
+		if (hasTwo) event.changes.forEach { it.consume() }
+	} while (event.changes.any { it.pressed })
 }
 
 private fun DrawScope.timeAxis(ticks: List<ZonedDateTime>, labels: List<TextLayoutResult>, area: Area, color: Color) {
@@ -249,44 +293,5 @@ private fun CacheDrawScope.barsPath(plot: Plot, panel: Panel, area: Area) = Path
 		val start = left + gap / 2 + slot * position + (slot - width) / 2
 		val radius = CornerRadius(minOf(4.dp.toPx(), width / 2))
 		addRoundRect(RoundRect(Rect(Offset(start, area.y(bar.amount)), Size(width, area.rect.bottom - area.y(bar.amount))), topLeft = radius, topRight = radius))
-	}
-}
-
-private fun tickLabel(time: ZonedDateTime, period: Period, locale: Locale): String = when (period) {
-	Period.Day -> "%02d:00".format(time.hour)
-	Period.Week -> time.dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, locale)
-	Period.Month -> time.format(localPattern("dMMM", locale))
-	Period.Year -> time.month.getDisplayName(TextStyle.SHORT_STANDALONE, locale)
-	Period.FiveYears -> "${time.year}"
-}
-
-private fun localPattern(skeleton: String, locale: Locale): DateTimeFormatter =
-	DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-
-/** From when to when, with the time of day only where it matters. */
-fun rangeText(data: ChartData, period: Period, locale: Locale): String {
-	val format = localPattern(if (period == Period.Day) "dMMHHmm" else "dMMyyyy", locale)
-	// The end of a day is midnight, which already belongs to the next one.
-	val end = if (period == Period.Day) data.end else data.end - 1
-	return listOf(data.start, end).joinToString(" – ") { Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).format(format) }
-}
-
-/** The time a value under the cursor belongs to, no more precise than it was recorded. */
-fun cursorText(time: Long, data: ChartData, panels: List<Panel>, period: Period, locale: Locale): String {
-	val zone = ZoneId.systemDefault()
-	if (panels.all { it.isBars }) {
-		val start = Instant.ofEpochSecond(time).atZone(zone)
-		return when (period) {
-			Period.Day -> start.format(localPattern("dMM", locale)) + ", %02d:00 – %02d:00".format(start.hour, (start.hour + 1) % 24)
-			Period.Week, Period.Month -> start.format(localPattern("EEEdMMyyyy", locale))
-			Period.Year, Period.FiveYears -> start.format(localPattern("LLLLyyyy", locale))
-		}
-	}
-	val middle = data.middle(data.rowAt(time) ?: return "")
-	fun format(time: Long, skeleton: String) = Instant.ofEpochSecond(time).atZone(zone).format(localPattern(skeleton, locale))
-	return when {
-		data.span < 86_400 -> format(middle, "EEEdMMyyyyHHmm")
-		data.span == 86_400L -> format(middle, "EEEdMMyyyy")
-		else -> format(middle - data.span / 2, "dMMyyyy") + " – " + format(middle + data.span / 2, "dMMyyyy")
 	}
 }

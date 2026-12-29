@@ -32,6 +32,10 @@
     <string name="certificate">Gemerktes Zertifikat</string>
     <string name="certificate_reset">Zertifikat zurücksetzen</string>
     <string name="save">Speichern</string>
+    <string name="disconnect">Verbindung entfernen</string>
+    <string name="disconnect_question">Verbindung zu %1$s entfernen?</string>
+    <string name="disconnect_hint">Die App vergisst Adresse, Benutzername, Passwort, Zertifikat und die Liste der Geräte. Die Reihenfolge deiner Listen bleibt erhalten. Auf der CCU ändert sich nichts.</string>
+    <string name="disconnect_confirm">Entfernen</string>
     <string name="demo_offer">Keine CCU zur Hand? Sieh dich mit erfundenen Geräten um. Die Demo braucht kein Netzwerk.</string>
     <string name="demo_start">Demo starten</string>
     <string name="demo_on">Das ist die Demo: Alle Geräte sind erfunden, und nichts, was du hier tust, erreicht eine echte CCU.</string>
@@ -132,7 +136,7 @@
     <string name="total">Summe im Zeitraum</string>
     <string name="share_of_time">%1$s, Anteil der Zeit in %%</string>
     <string name="no_data">Für diesen Zeitraum gibt es keine Werte.</string>
-    <string name="chart_hint">Tippe auf das Diagramm oder wische waagerecht darüber, um die Werte zu einem Zeitpunkt zu sehen. Tippe auf einen Namen, um seine Linie hervorzuheben. Die helle Fläche reicht vom niedrigsten bis zum höchsten Wert.</string>
+    <string name="chart_hint">Tippe auf das Diagramm oder wische waagerecht darüber, um die Werte zu einem Zeitpunkt zu sehen. Ziehe zwei Finger auseinander, um hineinzuzoomen; danach verschiebt Wischen den Ausschnitt, und ein Zeitraum oben führt zurück. Tippe auf einen Namen, um seine Linie hervorzuheben. Die helle Fläche reicht vom niedrigsten bis zum höchsten Wert.</string>
     <string name="temperature">Temperatur</string>
     <string name="target_temperature">Soll-Temperatur</string>
     <string name="humidity_label">Luftfeuchtigkeit</string>

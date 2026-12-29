@@ -33,6 +33,10 @@
     <string name="certificate">Remembered certificate</string>
     <string name="certificate_reset">Reset certificate</string>
     <string name="save">Save</string>
+    <string name="disconnect">Remove connection</string>
+    <string name="disconnect_question">Remove the connection to %1$s?</string>
+    <string name="disconnect_hint">The app forgets the address, user name, password, certificate and the list of devices. The order you gave your lists stays. Nothing changes on the CCU.</string>
+    <string name="disconnect_confirm">Remove</string>
     <string name="demo_offer">No CCU at hand? Look around with invented devices. The demo needs no network.</string>
     <string name="demo_start">Start demo</string>
     <string name="demo_on">This is the demo: all devices are invented, and nothing you do here reaches a real CCU.</string>
@@ -133,7 +137,7 @@
     <string name="total">Total in this period</string>
     <string name="share_of_time">%1$s, share of the time in %%</string>
     <string name="no_data">There are no values for this period.</string>
-    <string name="chart_hint">Tap the diagram or swipe across it to see the values at one point in time. Tap a name to highlight its line. The light area reaches from the lowest to the highest value.</string>
+    <string name="chart_hint">Tap the diagram or swipe across it to see the values at one point in time. Spread two fingers to zoom in; swiping then moves the section shown, and a period above takes you back. Tap a name to highlight its line. The light area reaches from the lowest to the highest value.</string>
     <string name="temperature">Temperature</string>
     <string name="target_temperature">Target temperature</string>
     <string name="humidity_label">Humidity</string>

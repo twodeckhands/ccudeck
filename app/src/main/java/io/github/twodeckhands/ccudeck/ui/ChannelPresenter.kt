@@ -282,10 +282,15 @@ class ChannelPresenter(private val locale: Locale, private val closedWhenVertica
 	fun quantity(value: Double, maxDigits: Int, unit: String, minDigits: Int = 0) =
 		decimal(value, minDigits, maxDigits) + if (unit.isEmpty()) "" else "\u00A0$unit"
 
+	/** Expensive to create, and a diagram that is being moved needs dozens per frame. */
+	private val formats = HashMap<Pair<Int, Int>, NumberFormat>()
+
 	private fun decimal(value: Double, minDigits: Int, maxDigits: Int): String =
-		NumberFormat.getNumberInstance(locale).apply {
-			minimumFractionDigits = minDigits
-			maximumFractionDigits = maxDigits
+		formats.getOrPut(minDigits to maxDigits) {
+			NumberFormat.getNumberInstance(locale).apply {
+				minimumFractionDigits = minDigits
+				maximumFractionDigits = maxDigits
+			}
 		}.format(value)
 
 	private fun res(@StringRes id: Int, vararg args: Any) = UiText.Res(id, args.toList())

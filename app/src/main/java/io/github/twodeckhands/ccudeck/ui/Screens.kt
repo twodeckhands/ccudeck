@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -327,12 +329,6 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 	val config by viewModel.config.collectAsStateWithLifecycle()
 	val certificate by viewModel.certificate.collectAsStateWithLifecycle()
 	val isDemo by viewModel.isDemo.collectAsStateWithLifecycle()
-	val demoCard = @Composable {
-		DemoCard(isDemo) { on ->
-			viewModel.setDemo(on)
-			if (on) onBack()
-		}
-	}
 	var host by rememberSaveable { mutableStateOf(config.host) }
 	var encrypted by rememberSaveable { mutableStateOf(config.encrypted) }
 	var username by rememberSaveable { mutableStateOf(config.username) }
@@ -353,7 +349,10 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 			verticalArrangement = Arrangement.spacedBy(16.dp),
 		) {
 			val isNew = config.host.isBlank()
-			if (isDemo || isNew) demoCard()
+			if (isDemo || isNew) DemoCard(isDemo) { on ->
+				viewModel.setDemo(on)
+				if (on) onBack()
+			}
 			if (!isDemo) {
 				OutlinedTextField(
 					host, { host = it }, Modifier.fillMaxWidth(),
@@ -406,10 +405,35 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 				modifier = Modifier.fillMaxWidth(),
 				enabled = host.isNotBlank() || isDemo,
 			) { Text(stringResource(R.string.save)) }
-			if (!isDemo && !isNew) demoCard()
+			if (!isDemo && !isNew) Disconnect(config.host) {
+				viewModel.disconnect()
+				host = ""
+				encrypted = false
+				username = ""
+				password = ""
+			}
 			About()
 		}
 	}
+}
+
+@Composable
+private fun Disconnect(host: String, onConfirm: () -> Unit) {
+	var isAsking by rememberSaveable { mutableStateOf(false) }
+	val colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+	TextButton({ isAsking = true }, Modifier.fillMaxWidth(), colors = colors) { Text(stringResource(R.string.disconnect)) }
+	if (isAsking) AlertDialog(
+		onDismissRequest = { isAsking = false },
+		title = { Text(stringResource(R.string.disconnect_question, host)) },
+		text = { Text(stringResource(R.string.disconnect_hint)) },
+		confirmButton = {
+			TextButton({
+				isAsking = false
+				onConfirm()
+			}, colors = colors) { Text(stringResource(R.string.disconnect_confirm)) }
+		},
+		dismissButton = { TextButton({ isAsking = false }) { Text(stringResource(R.string.cancel)) } },
+	)
 }
 
 @Composable

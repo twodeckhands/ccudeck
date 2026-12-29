@@ -15,7 +15,7 @@ The following is stored only on your device:
 - your settings, for example the order of your lists
 - a copy of the list of devices, categories and diagrams on your CCU, so that the app starts faster
 
-The app excludes this data from Android backups. It is deleted when you uninstall the app or clear its storage in the Android settings.
+The app excludes this data from Android backups. “Remove connection” in the settings deletes address, user name, password, certificate and the list of devices. Everything is deleted when you uninstall the app or clear its storage in the Android settings.
 
 ## Connections
 
@@ -52,7 +52,7 @@ Folgendes wird nur auf deinem Gerät gespeichert:
 - deine Einstellungen, zum Beispiel die Reihenfolge deiner Listen
 - eine Kopie der Liste der Geräte, Gewerke und Diagramme deiner CCU, damit die App schneller startet
 
-Die App nimmt diese Daten von Android-Sicherungen aus. Sie werden gelöscht, wenn du die App deinstallierst oder ihren Speicher in den Android-Einstellungen löschst.
+Die App nimmt diese Daten von Android-Sicherungen aus. „Verbindung entfernen“ in den Einstellungen löscht Adresse, Benutzername, Passwort, Zertifikat und die Liste der Geräte. Alles wird gelöscht, wenn du die App deinstallierst oder ihren Speicher in den Android-Einstellungen löschst.
 
 ## Verbindungen
 

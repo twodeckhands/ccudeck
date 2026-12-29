@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
 				Surface(Modifier.fillMaxSize()) {
 					val viewModel: DeckViewModel = viewModel()
 					val isDemo by viewModel.isDemo.collectAsStateWithLifecycle()
-					LocalNetworkGate(isDemo, onDemo = { viewModel.setDemo(true) }) { DeckNavigation(viewModel) }
+					val config by viewModel.config.collectAsStateWithLifecycle()
+					val onDemo = { viewModel.setDemo(true) }
+					LocalNetworkGate(isDemo, onDemo.takeIf { config.host.isBlank() }) { DeckNavigation(viewModel) }
 				}
 			}
 		}
@@ -117,7 +119,7 @@ private fun DeckNavigation(viewModel: DeckViewModel) {
  * connections merely time out, so the app asks up front instead of showing a misleading error. The demo needs no network.
  */
 @Composable
-private fun LocalNetworkGate(isDemo: Boolean, onDemo: () -> Unit, content: @Composable () -> Unit) {
+private fun LocalNetworkGate(isDemo: Boolean, onDemo: (() -> Unit)?, content: @Composable () -> Unit) {
 	if (Build.VERSION.SDK_INT < 37) return content()
 	val context = LocalContext.current
 	fun isGranted() =
@@ -151,6 +153,6 @@ private fun LocalNetworkGate(isDemo: Boolean, onDemo: () -> Unit, content: @Comp
 				context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 			}) { Text(stringResource(R.string.permission_settings)) }
 		}
-		TextButton(onDemo) { Text(stringResource(R.string.demo_start)) }
+		if (onDemo != null) TextButton(onDemo) { Text(stringResource(R.string.demo_start)) }
 	}
 }

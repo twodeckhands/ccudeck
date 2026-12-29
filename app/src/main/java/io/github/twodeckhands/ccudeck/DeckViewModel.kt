@@ -349,6 +349,9 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
 		start()
 	}
 
+	/** Forgets address, login, certificate and devices. The order of the lists stays, in case the same CCU comes back. */
+	fun disconnect() = saveConfig(CcuConfig(refreshSeconds = config.value.refreshSeconds))
+
 	/** The settings and lists of the real CCU stay as they are and are back when the demo ends. */
 	fun setDemo(on: Boolean) {
 		if (on == isDemo.value) return

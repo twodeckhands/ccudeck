@@ -96,6 +96,8 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 	var period by rememberSaveable { mutableStateOf(Period.Day) }
 	var back by rememberSaveable { mutableIntStateOf(0) }
 	var highlighted by rememberSaveable { mutableStateOf(source) }
+	// What is shown instead of a whole period.
+	var zoomed by rememberSaveable { mutableStateOf<TimeWindow?>(null) }
 	val cursor = remember(period, back) { mutableStateOf<Long?>(null) }
 	LaunchedEffect(diagramId) { viewModel.loadRecording(diagramId) }
 
@@ -114,20 +116,28 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 			Box(Modifier.fillMaxWidth().height(4.dp)) { if (state.isLoadingRecording) LinearProgressIndicator(Modifier.fillMaxWidth()) }
 			state.commandError?.let { ErrorCard(it) }
 			if (recording == null) return@Column
-			val data = remember(diagram, recording, period, back) { chartData(diagram, recording, period, back, ZoneId.systemDefault()) }
+			val whole = remember(diagram, recording, period, back) { timeWindow(diagram, recording, period, back, ZoneId.systemDefault()) }
+			val window = zoomed ?: whole
+			val data = remember(diagram, recording, window) { chartData(diagram, recording, window, ZoneId.systemDefault()) }
+			// Not a local function: Compose would go on using the first one, with its old values.
+			val move = { focus: Float, shift: Float, zoom: Float ->
+				zoomed = (zoomed ?: whole).moved(focus, shift, zoom, recording)
+				cursor.value = null
+			}
 			Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 				for (choice in Period.entries) {
-					FilterChip(period == choice, {
+					FilterChip(period == choice && zoomed == null, {
 						period = choice
 						back = 0
+						zoomed = null
 					}, { Text(stringResource(choice.label)) })
 				}
 			}
-			TimeRow(data, period, back) { back = it }
+			TimeRow(data) { step -> if (zoomed == null) back -= step else move(0f, -step.toFloat(), 1f) }
 			// The previous values stay visible while new ones are on their way.
-			if (data.isEmpty) Text(stringResource(R.string.no_data), Modifier.padding(16.dp))
+			if (data.isEmpty && zoomed == null) Text(stringResource(R.string.no_data), Modifier.padding(16.dp))
 			else Column(Modifier.alpha(if (state.isLoadingRecording) 0.5f else 1f)) {
-				ChartPanels(diagram.name, data, period, isCurrent = back == 0, highlighted, cursor) {
+				ChartPanels(diagram.name, data, isCurrent = back == 0 && zoomed == null, highlighted, cursor, zoomed != null, move) {
 					highlighted = if (highlighted == it) null else it
 				}
 			}
@@ -136,22 +146,22 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 	}
 }
 
-/** Shows which time the diagram covers and moves through the past. */
+/** Shows which time the diagram covers and moves through the past, by -1 or 1 times that time. */
 @Composable
-private fun TimeRow(data: ChartData, period: Period, back: Int, onChange: (Int) -> Unit) =
+private fun TimeRow(data: ChartData, onStep: (Int) -> Unit) =
 	Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-		IconAction(R.drawable.ic_chevron_left, R.string.earlier, { onChange(back + 1) }, enabled = data.hasEarlier)
+		IconAction(R.drawable.ic_chevron_left, R.string.earlier, { onStep(-1) }, enabled = data.hasEarlier)
 		Text(
-			rangeText(data, period, LocalConfiguration.current.locales[0]),
+			rangeText(data, LocalConfiguration.current.locales[0]),
 			Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
 		)
-		IconAction(R.drawable.ic_chevron_right, R.string.later, { onChange(back - 1) }, enabled = back > 0)
+		IconAction(R.drawable.ic_chevron_right, R.string.later, { onStep(1) }, enabled = data.hasLater)
 	}
 
 @Composable
 private fun ChartPanels(
-	name: String, data: ChartData, period: Period, isCurrent: Boolean, highlighted: Int?,
-	cursorState: MutableState<Long?>, onHighlight: (Int) -> Unit,
+	name: String, data: ChartData, isCurrent: Boolean, highlighted: Int?, cursorState: MutableState<Long?>,
+	isZoomed: Boolean, onMove: (Float, Float, Float) -> Unit, onHighlight: (Int) -> Unit,
 ) {
 	val locale = LocalConfiguration.current.locales[0]
 	val cursor = cursorState.value
@@ -164,11 +174,11 @@ private fun ChartPanels(
 			Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall,
 		)
 		Box(Modifier.padding(horizontal = 12.dp)) {
-			Chart(panel, data, period, highlighted, cursorState, "$name, $title", if (data.panels.size == 1) 280.dp else 200.dp)
+			Chart(panel, data, highlighted, cursorState, "$name, $title", if (data.panels.size == 1) 280.dp else 200.dp, isZoomed, onMove)
 		}
 		Text(
 			when {
-				cursor != null -> stringResource(R.string.values_at, cursorText(cursor, data, listOf(panel), period, locale))
+				cursor != null -> stringResource(R.string.values_at, cursorText(cursor, data, listOf(panel), locale))
 				panel.isBars -> stringResource(R.string.total)
 				isCurrent -> stringResource(R.string.latest_values)
 				else -> stringResource(R.string.average_in_period)

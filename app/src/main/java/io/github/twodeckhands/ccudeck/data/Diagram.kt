@@ -125,14 +125,23 @@ class Recording(val columns: List<Column>, archives: List<Archive>, val lastUpda
 		fun time(row: Int) = start + (row + 1) * span
 	}
 
-	/** What was recorded between two points in time, in the finest resolution that reaches back that far. May be empty. */
-	fun slice(start: Long, end: Long): Slice {
-		val mean = averages.firstOrNull { it.start <= start + it.span } ?: averages.last()
+	/** The finest archive that reaches back to [start]. */
+	private fun archiveFrom(start: Long) = averages.firstOrNull { it.start <= start + it.span } ?: averages.last()
+
+	/** How many seconds the values from [start] on are apart. */
+	fun spanFrom(start: Long): Long = archiveFrom(start).span
+
+	/**
+	 * What was recorded between two points in time, in the finest resolution that reaches back that far. May be empty.
+	 * With a [margin], up to that many seconds before and after are included in the same resolution.
+	 */
+	fun slice(start: Long, end: Long, margin: Long = 0): Slice {
+		val mean = archiveFrom(start)
 		// Rows that are newer than wanted.
-		val skipped = (((mean.end - end).coerceAtLeast(0) + mean.span - 1) / mean.span).coerceAtMost(mean.size.toLong())
+		val skipped = (((mean.end - end - margin).coerceAtLeast(0) + mean.span - 1) / mean.span).coerceAtMost(mean.size.toLong())
 		val sliceEnd = mean.end - skipped * mean.span
 		val to = mean.size - skipped.toInt()
-		val from = (to - (sliceEnd - start).coerceAtLeast(0) / mean.span).coerceAtLeast(0).toInt()
+		val from = (to - (sliceEnd - start + margin).coerceAtLeast(0) / mean.span).coerceAtLeast(0).toInt()
 		fun rows(function: String): List<DoubleArray> =
 			(archives.firstOrNull { it.function == function && it.span == mean.span && it.size == mean.size } ?: mean)
 				.values.map { it.copyOfRange(from, to) }
