@@ -52,6 +52,8 @@ android {
 			isMinifyEnabled = true
 			isShrinkResources = true
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+			// Would differ between builds of the same source, depending on how Git stores it.
+			vcsInfo.include = false
 		}
 	}
 	compileOptions {
