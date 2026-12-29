@@ -1,4 +1,4 @@
-CCU Deck controls your Homematic and Homematic IP devices through your own CCU3. The app talks directly to the CCU in your home network. It needs no cloud, no account and no add-on on the CCU.
+CCU Deck controls your Homematic and Homematic IP devices through your own CCU3. No cloud, no account and no add-ons.
 
 What it does:
 • Shows your categories with the current state of all devices
