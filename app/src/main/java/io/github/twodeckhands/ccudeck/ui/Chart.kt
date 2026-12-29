@@ -3,7 +3,6 @@ package io.github.twodeckhands.ccudeck.ui
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -34,6 +33,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.Ref
@@ -87,19 +88,22 @@ private class Area(val data: ChartData, val scale: Scale, val rect: Rect) {
 
 /**
  * One panel with its axes. A tap or a horizontal swipe moves the [cursor], a point in time; vertical swipes are left
- * to the page. Two fingers call [onMove] with the arguments of [TimeWindow.moved]; one finger does too if the diagram
- * [isZoomed] and has no cursor. The cursor is only read while drawing, so that moving it does not lay out all lines again.
+ * to the page. Two fingers call [onMoveTime] or [onMoveValues] with the arguments of [Section.moved]; one finger moves
+ * the time too if it [isTimeZoomed] and there is no cursor. The cursor is only read while drawing, so that moving it
+ * does not lay out all lines again. [scales] are those of all panels.
  */
 @Composable
 fun Chart(
 	panel: Panel,
 	data: ChartData,
+	scales: List<Scale>,
 	highlighted: Int?,
 	cursor: MutableState<Long?>,
 	description: String,
 	height: Dp,
-	isZoomed: Boolean,
-	onMove: (focus: Float, shift: Float, zoom: Float) -> Unit,
+	isTimeZoomed: Boolean,
+	onMoveTime: (focus: Float, shift: Float, zoom: Float) -> Unit,
+	onMoveValues: (focus: Float, shift: Float, zoom: Float) -> Unit,
 ) {
 	val locale = LocalConfiguration.current.locales[0]
 	val presenter = rememberPresenter()
@@ -113,8 +117,9 @@ fun Chart(
 	val styles = panel.plots.map { it.style() }
 	val area = remember { Ref<Area>() }
 	// The gestures must not start anew when the diagram changes under the fingers.
-	val currentIsZoomed by rememberUpdatedState(isZoomed)
-	val currentOnMove by rememberUpdatedState(onMove)
+	val currentIsTimeZoomed by rememberUpdatedState(isTimeZoomed)
+	val currentOnMoveTime by rememberUpdatedState(onMoveTime)
+	val currentOnMoveValues by rememberUpdatedState(onMoveValues)
 
 	Spacer(
 		Modifier.fillMaxWidth().height(height)
@@ -126,22 +131,23 @@ fun Chart(
 				detectHorizontalDragGestures { change, amount ->
 					change.consume()
 					val plotArea = area.value ?: return@detectHorizontalDragGestures
-					if (currentIsZoomed && cursor.value == null) currentOnMove(0f, amount / plotArea.rect.width, 1f)
+					if (currentIsTimeZoomed && cursor.value == null) currentOnMoveTime(0f, amount / plotArea.rect.width, 1f)
 					else cursor.value = plotArea.time(change.position.x)
 				}
 			}
 			.pointerInput(Unit) {
-				detectTwoFingers { center, pan, zoom ->
+				detectTwoFingers { isUpright, center, pan, zoom ->
 					val rect = area.value?.rect ?: return@detectTwoFingers
-					currentOnMove((center - rect.left) / rect.width, pan / rect.width, zoom)
+					if (isUpright) currentOnMoveValues((rect.bottom - center.y) / rect.height, -pan.y / rect.height, zoom)
+					else currentOnMoveTime((center.x - rect.left) / rect.width, pan.x / rect.width, zoom)
 				}
 			}
 			.drawWithCache {
 				fun labels(scale: Scale) = scale.ticks.map { measurer.measure(presenter.quantity(it, scale.digits, "", minDigits = scale.digits), labelStyle) }
-				val scale = panel.scale(highlighted)
+				val scale = scales[data.panels.indexOf(panel)]
 				val yLabels = labels(scale)
 				// The same for all panels, so that equal times are below each other.
-				val axisWidth = data.panels.maxOf { other -> labels(other.scale(highlighted)).maxOf { it.size.width } }
+				val axisWidth = scales.maxOf { other -> labels(other).maxOf { it.size.width } }
 				val ticks = data.ticks
 				val xLabels = ticks.map { measurer.measure(tickLabel(it, data.width, locale), labelStyle) }
 				val lineHeight = yLabels.first().size.height
@@ -166,7 +172,7 @@ fun Chart(
 						drawText(label, topLeft = Offset(plotArea.rect.left - 6.dp.toPx() - label.size.width, y - label.size.height / 2f))
 					}
 					timeAxis(ticks, xLabels, plotArea, gridColor)
-					clipRect(plotArea.rect.left, 0f, plotArea.rect.right, plotArea.rect.bottom + 2.dp.toPx()) {
+					clipRect(plotArea.rect.left, plotArea.rect.top - 2.dp.toPx(), plotArea.rect.right, plotArea.rect.bottom + 2.dp.toPx()) {
 						if (bandPath != null) drawPath(bandPath, styles[panel.plots.indexOf(band)].color, alpha = 0.18f)
 						for (i in order) {
 							val plot = panel.plots[i]
@@ -184,30 +190,43 @@ fun Chart(
 	)
 }
 
-/** Reports horizontal movements of two fingers and takes them away from everything else, such as scrolling the page. */
-private suspend fun PointerInputScope.detectTwoFingers(onMove: (center: Float, pan: Float, zoom: Float) -> Unit) = awaitEachGesture {
+/**
+ * Reports movements of two fingers and takes them away from everything else, such as scrolling the page. The first bit
+ * of the way decides whether they go up and down or sideways, so that only one axis moves.
+ */
+private suspend fun PointerInputScope.detectTwoFingers(
+	onMove: (isUpright: Boolean, center: Offset, pan: Offset, zoom: Float) -> Unit,
+) = awaitEachGesture {
 	awaitFirstDown(requireUnconsumed = false)
 	var hasTwo = false
-	var isMoving = false
-	var totalZoom = 1f
-	var totalPan = 0f
+	var isUpright: Boolean? = null
+	var way = Offset.Zero
+	var growth = Offset.Zero
 	do {
 		val event = awaitPointerEvent()
 		if (event.changes.count { it.pressed } >= 2) {
 			hasTwo = true
-			val zoom = event.calculateZoom()
-			val pan = event.calculatePan().x
-			if (!isMoving) {
+			val pan = event.calculatePan()
+			if (isUpright == null) {
+				way += pan
+				growth += event.spread { it.position } - event.spread { it.previousPosition }
+				val sideways = maxOf(abs(way.x), abs(growth.x))
+				val upright = maxOf(abs(way.y), abs(growth.y))
 				// Fingers never rest completely.
-				totalZoom *= zoom
-				totalPan += pan
-				isMoving = abs(1 - totalZoom) * event.calculateCentroidSize(useCurrent = false) > viewConfiguration.touchSlop || abs(totalPan) > viewConfiguration.touchSlop
+				if (maxOf(sideways, upright) > viewConfiguration.touchSlop) isUpright = upright > sideways
 			}
-			if (isMoving) onMove(event.calculateCentroid(useCurrent = false).x, pan, zoom)
+			isUpright?.let { onMove(it, event.calculateCentroid(useCurrent = false), pan, event.calculateZoom()) }
 		}
 		// Also the finger that stays a little longer.
 		if (hasTwo) event.changes.forEach { it.consume() }
 	} while (event.changes.any { it.pressed })
+}
+
+/** How far the fingers are apart in both directions. */
+private fun PointerEvent.spread(position: (PointerInputChange) -> Offset): Offset {
+	val fingers = changes.filter { it.pressed && it.previousPressed }.map(position)
+	if (fingers.size < 2) return Offset.Zero
+	return Offset(fingers.maxOf { it.x } - fingers.minOf { it.x }, fingers.maxOf { it.y } - fingers.minOf { it.y })
 }
 
 private fun DrawScope.timeAxis(ticks: List<ZonedDateTime>, labels: List<TextLayoutResult>, area: Area, color: Color) {
@@ -229,6 +248,7 @@ private fun DrawScope.cursor(time: Long, panel: Panel, area: Area, styles: List<
 	if (panel.isBars) return
 	panel.plots.forEachIndexed { i, plot ->
 		if (plot.mean[row].isNaN() || highlighted != null && panel.plots.any { it.index == highlighted } && plot.index != highlighted) return@forEachIndexed
+		if (plot.mean[row] !in area.scale.min..area.scale.max) return@forEachIndexed
 		val center = Offset(x, area.y(plot.mean[row]))
 		drawCircle(surface, 6.dp.toPx(), center)
 		drawCircle(styles[i].color, 4.dp.toPx(), center)

@@ -32,30 +32,36 @@ enum class Period(@param:StringRes val label: Int, val seconds: Long, val bucket
 	FiveYears(R.string.period_five_years, 1830 * DAY, 60, ChronoUnit.MONTHS),
 }
 
-/** What a diagram shows, in seconds since 1970. With fractions, because a slow finger moves it by less than a second. */
-data class TimeWindow(val start: Double, val end: Double) : Serializable {
+/**
+ * The part of an axis that is shown: time in seconds since 1970, or values. Time has fractions as well, because a slow
+ * finger moves it by less than a second.
+ */
+data class Section(val start: Double, val end: Double) : Serializable {
 	val width get() = end - start
 
 	/**
 	 * Follows the fingers: what was at [focus], measured in widths from the start, comes to lie [shift] widths further
-	 * right, and the time between two points gets shorter by the factor [zoom].
+	 * on, and the distance between two points grows by the factor [zoom]. Stays within the [limits], but does not jump
+	 * back from outside. [narrowest] tells how far one can zoom in at a start.
 	 */
-	fun moved(focus: Float, shift: Float, zoom: Float, recording: Recording): TimeWindow {
+	fun moved(focus: Float, shift: Float, zoom: Float, limits: Section, narrowest: (Double) -> Double): Section {
 		val anchor = start + width * focus
 		fun startFor(width: Double) = anchor - (focus + shift) * width
-		// A whole period may reach beyond what was recorded; there is no need to jump back from there.
-		val first = minOf(start, recording.oldest.toDouble())
-		val last = maxOf(end, recording.lastUpdate.toDouble())
+		val first = minOf(start, limits.start)
+		val last = maxOf(end, limits.end)
 		var newWidth = width / zoom
-		if (newWidth < width) {
-			// Closer up there would be only a handful of values.
-			val narrowest = maxOf(HOUR, 12 * recording.spanFrom(startFor(newWidth).toLong())).toDouble()
-			newWidth = maxOf(newWidth, minOf(narrowest, width))
-		}
+		if (newWidth < width) newWidth = maxOf(newWidth, minOf(narrowest(startFor(newWidth)), width))
 		newWidth = minOf(newWidth, last - first)
 		val newStart = maxOf(first, minOf(startFor(newWidth), last - newWidth))
-		return TimeWindow(newStart, newStart + newWidth)
+		return Section(newStart, newStart + newWidth)
 	}
+
+	/** Moves through what was recorded. */
+	fun moved(focus: Float, shift: Float, zoom: Float, recording: Recording): Section =
+		moved(focus, shift, zoom, Section(recording.oldest.toDouble(), recording.lastUpdate.toDouble())) {
+			// Closer up there would be only a handful of values.
+			maxOf(HOUR, 12 * recording.spanFrom(it.toLong())).toDouble()
+		}
 }
 
 /** Seconds per point of a line. From about 50 days on, day and night would only be a solid block; their range is shown instead. */
@@ -139,26 +145,47 @@ class Panel(val unit: String, val plots: List<Plot>) {
 		return if (unit in ZERO_BASED && lowest >= 0) Scale.of(0.0, highest) else Scale.of(lowest, highest)
 	}
 
+	/** The [section] of the values after the fingers moved it, see [Section.moved]. Null stands for all of them. */
+	fun moved(section: Section?, highlighted: Int?, focus: Float, shift: Float, zoom: Float): Section? {
+		val all = scale(highlighted).let { Section(it.min, it.max) }
+		val moved = (section ?: all).moved(focus, shift, zoom, all) { all.width / MAX_ZOOM }
+		// The length of a column says nothing if it does not start at zero.
+		return (if (isBars) Section(0.0, moved.width) else moved).takeIf { it.width < all.width * 0.999 }
+	}
+
 	private companion object {
+		const val MAX_ZOOM = 50
+
 		/** Zero means nothing here, unlike for temperatures, so the distance to it has to be visible. */
 		val ZERO_BASED = setOf("W", "lx", "km/h", "m/s", "mm", "mA", "")
 	}
 }
 
-/** An axis that starts and ends at round numbers. */
-class Scale(val ticks: List<Double>, val digits: Int) {
-	val min get() = ticks.first()
-	val max get() = ticks.last()
-
+/** An axis with labels at round numbers. */
+class Scale(val min: Double, val max: Double, val ticks: List<Double>, val digits: Int) {
 	companion object {
+		/** The next round number. */
+		private fun step(raw: Double): Double {
+			val power = 10.0.pow(floor(log10(raw)))
+			return listOf(1.0, 2.0, 5.0, 10.0).first { it * power >= raw * 0.999 } * power
+		}
+
+		private fun digits(step: Double) = if (step >= 1) 0 else ceil(-log10(step) - 1e-6).toInt()
+
+		/** Exactly the [section], whose ends are rarely round. */
+		fun within(section: Section): Scale {
+			val step = step(section.width / 5)
+			val ticks = (ceil(section.start / step - 1e-6).toLong()..floor(section.end / step + 1e-6).toLong()).map { it * step }
+			return Scale(section.start, section.end, ticks, digits(step))
+		}
+
+		/** Starts and ends at round numbers. */
 		fun of(lowest: Double, highest: Double): Scale {
 			val spread = (highest - lowest).takeIf { it > 1e-9 } ?: maxOf(1.0, abs(highest) * 0.1)
-			val raw = spread / 4
-			val power = 10.0.pow(floor(log10(raw)))
-			val step = listOf(1.0, 2.0, 5.0, 10.0).first { it * power >= raw * 0.999 } * power
+			val step = step(spread / 4)
 			val first = floor(lowest / step + 1e-6).toLong()
 			val last = maxOf(ceil(highest / step - 1e-6).toLong(), first + 1)
-			return Scale((first..last).map { it * step }, digits = if (step >= 1) 0 else ceil(-log10(step) - 1e-6).toInt())
+			return Scale(first * step, last * step, (first..last).map { it * step }, digits(step))
 		}
 	}
 }
@@ -187,8 +214,8 @@ private fun columns(diagram: Diagram, recording: Recording) =
 	diagram.sources.map { source -> recording.columns.indexOfFirst { it.name == source.column.take(20) } }
 
 /** One whole period; [back] counts periods into the past. */
-fun timeWindow(diagram: Diagram, recording: Recording, period: Period, back: Int, zone: ZoneId): TimeWindow {
-	fun window(start: Long, end: Long) = TimeWindow(start.toDouble(), end.toDouble())
+fun timeWindow(diagram: Diagram, recording: Recording, period: Period, back: Int, zone: ZoneId): Section {
+	fun window(start: Long, end: Long) = Section(start.toDouble(), end.toDouble())
 	if (columns(diagram, recording).none { it >= 0 && recording.columns[it].isCounter }) {
 		return window(recording.lastUpdate - (back + 1) * period.seconds, recording.lastUpdate - back * period.seconds)
 	}
@@ -198,7 +225,7 @@ fun timeWindow(diagram: Diagram, recording: Recording, period: Period, back: Int
 	return window(ago(back + 1), ago(back))
 }
 
-fun chartData(diagram: Diagram, recording: Recording, window: TimeWindow, zone: ZoneId): ChartData {
+fun chartData(diagram: Diagram, recording: Recording, window: Section, zone: ZoneId): ChartData {
 	val start = window.start.toLong()
 	val end = window.end.toLong()
 	val columns = columns(diagram, recording)

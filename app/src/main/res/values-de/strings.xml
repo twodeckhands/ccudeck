@@ -136,7 +136,7 @@
     <string name="total">Summe im Zeitraum</string>
     <string name="share_of_time">%1$s, Anteil der Zeit in %%</string>
     <string name="no_data">Für diesen Zeitraum gibt es keine Werte.</string>
-    <string name="chart_hint">Tippe auf das Diagramm oder wische waagerecht darüber, um die Werte zu einem Zeitpunkt zu sehen. Ziehe zwei Finger auseinander, um hineinzuzoomen; danach verschiebt Wischen den Ausschnitt, und ein Zeitraum oben führt zurück. Tippe auf einen Namen, um seine Linie hervorzuheben. Die helle Fläche reicht vom niedrigsten bis zum höchsten Wert.</string>
+    <string name="chart_hint">Tippe auf das Diagramm oder wische waagerecht darüber, um die Werte zu einem Zeitpunkt zu sehen. Ziehe zwei Finger waagerecht auseinander, um die Zeit zu vergrößern, oder senkrecht für die Werte. Verschiebe den Ausschnitt mit zwei Fingern, seitlich auch mit einem. Ein Zeitraum oben führt zurück. Tippe auf einen Namen, um seine Linie hervorzuheben. Die helle Fläche reicht vom niedrigsten bis zum höchsten Wert.</string>
     <string name="temperature">Temperatur</string>
     <string name="target_temperature">Soll-Temperatur</string>
     <string name="humidity_label">Luftfeuchtigkeit</string>

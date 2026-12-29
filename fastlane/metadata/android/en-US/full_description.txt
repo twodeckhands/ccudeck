@@ -1,23 +1,22 @@
 CCU Deck controls your Homematic and Homematic IP devices through your own CCU3. The app talks directly to the CCU in your home network. It needs no cloud, no account and no add-on on the CCU.
 
 What it does:
-• Shows your categories (Gewerke) with the current state of all devices
+• Shows your categories with the current state of all devices
 • Switches, dims, moves blinds and sets temperatures directly from the list
 • Shows and changes system variables
 • Shows and starts programs
-• Shows the diagrams recorded by the CCU, from one day to five years
+• Shows the diagrams recorded by the CCU
 • Shows alarm and service messages with a counter
-• Puts every list in your own order
 • English and German, light and dark
-• Try it without a CCU: the demo comes with invented devices
+• Try it without a CCU in demo mode
 
-Easy on your CCU: the app sends only one request at a time, and only while it is visible.
+Designed with CCU load in mind: minimizes the number of requests and works only while it is visible.
 
 What you need:
 • A CCU3 in your home network, with access to its script interface allowed in the firewall settings
 • Away from home: a VPN connection to your home network
 
-Private: the app contains no advertising and no analytics, and sends us no data. Your CCU password is stored encrypted on your device only.
+Private: the app contains no advertising and no analytics, and sends no data. Your CCU password is stored encrypted on your device only.
 
 CCU Deck is free software (GPL-3.0). It is not suitable for safety-critical purposes, for example as a fire or burglar alarm.
 

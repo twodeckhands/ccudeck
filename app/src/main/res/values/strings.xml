@@ -137,7 +137,7 @@
     <string name="total">Total in this period</string>
     <string name="share_of_time">%1$s, share of the time in %%</string>
     <string name="no_data">There are no values for this period.</string>
-    <string name="chart_hint">Tap the diagram or swipe across it to see the values at one point in time. Spread two fingers to zoom in; swiping then moves the section shown, and a period above takes you back. Tap a name to highlight its line. The light area reaches from the lowest to the highest value.</string>
+    <string name="chart_hint">Tap the diagram or swipe across it to see the values at one point in time. Spread two fingers sideways to enlarge the time, or up and down to enlarge the values. Move the section shown with two fingers, sideways also with one. A period above takes you back. Tap a name to highlight its line. The light area reaches from the lowest to the highest value.</string>
     <string name="temperature">Temperature</string>
     <string name="target_temperature">Target temperature</string>
     <string name="humidity_label">Humidity</string>

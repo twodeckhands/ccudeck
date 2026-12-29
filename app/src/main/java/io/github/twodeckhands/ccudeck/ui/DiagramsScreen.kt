@@ -97,7 +97,9 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 	var back by rememberSaveable { mutableIntStateOf(0) }
 	var highlighted by rememberSaveable { mutableStateOf(source) }
 	// What is shown instead of a whole period.
-	var zoomed by rememberSaveable { mutableStateOf<TimeWindow?>(null) }
+	var zoomed by rememberSaveable { mutableStateOf<Section?>(null) }
+	// The part of the values shown, by panel; those that show all of them are missing.
+	var zoomedValues by rememberSaveable { mutableStateOf(emptyMap<Int, Section>()) }
 	val cursor = remember(period, back) { mutableStateOf<Long?>(null) }
 	LaunchedEffect(diagramId) { viewModel.loadRecording(diagramId) }
 
@@ -124,12 +126,17 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 				zoomed = (zoomed ?: whole).moved(focus, shift, zoom, recording)
 				cursor.value = null
 			}
+			val moveValues = { index: Int, focus: Float, shift: Float, zoom: Float ->
+				val section = data.panels[index].moved(zoomedValues[index], highlighted, focus, shift, zoom)
+				zoomedValues = if (section == null) zoomedValues - index else zoomedValues + (index to section)
+			}
 			Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 				for (choice in Period.entries) {
 					FilterChip(period == choice && zoomed == null, {
 						period = choice
 						back = 0
 						zoomed = null
+						zoomedValues = emptyMap()
 					}, { Text(stringResource(choice.label)) })
 				}
 			}
@@ -137,7 +144,7 @@ fun DiagramScreen(viewModel: DeckViewModel, diagramId: Int, source: Int?, onBack
 			// The previous values stay visible while new ones are on their way.
 			if (data.isEmpty && zoomed == null) Text(stringResource(R.string.no_data), Modifier.padding(16.dp))
 			else Column(Modifier.alpha(if (state.isLoadingRecording) 0.5f else 1f)) {
-				ChartPanels(diagram.name, data, isCurrent = back == 0 && zoomed == null, highlighted, cursor, zoomed != null, move) {
+				ChartPanels(diagram.name, data, isCurrent = back == 0 && zoomed == null, highlighted, cursor, zoomed != null, zoomedValues, move, moveValues) {
 					highlighted = if (highlighted == it) null else it
 				}
 			}
@@ -161,11 +168,13 @@ private fun TimeRow(data: ChartData, onStep: (Int) -> Unit) =
 @Composable
 private fun ChartPanels(
 	name: String, data: ChartData, isCurrent: Boolean, highlighted: Int?, cursorState: MutableState<Long?>,
-	isZoomed: Boolean, onMove: (Float, Float, Float) -> Unit, onHighlight: (Int) -> Unit,
+	isTimeZoomed: Boolean, zoomedValues: Map<Int, Section>,
+	onMoveTime: (Float, Float, Float) -> Unit, onMoveValues: (Int, Float, Float, Float) -> Unit, onHighlight: (Int) -> Unit,
 ) {
 	val locale = LocalConfiguration.current.locales[0]
 	val cursor = cursorState.value
-	for (panel in data.panels) {
+	val scales = data.panels.mapIndexed { index, panel -> zoomedValues[index]?.let(Scale::within) ?: panel.scale(highlighted) }
+	data.panels.forEachIndexed { index, panel ->
 		val parameters = panel.plots.map { it.source.parameter }.distinct()
 		val title = parameterName((panel.plots.firstOrNull { !it.isTarget } ?: panel.plots.first()).source.parameter)
 		Text(
@@ -174,7 +183,10 @@ private fun ChartPanels(
 			Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall,
 		)
 		Box(Modifier.padding(horizontal = 12.dp)) {
-			Chart(panel, data, highlighted, cursorState, "$name, $title", if (data.panels.size == 1) 280.dp else 200.dp, isZoomed, onMove)
+			Chart(
+				panel, data, scales, highlighted, cursorState, "$name, $title", if (data.panels.size == 1) 280.dp else 200.dp,
+				isTimeZoomed, onMoveTime, onMoveValues = { focus, shift, zoom -> onMoveValues(index, focus, shift, zoom) },
+			)
 		}
 		Text(
 			when {

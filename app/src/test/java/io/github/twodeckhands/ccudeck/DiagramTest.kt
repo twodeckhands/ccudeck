@@ -6,7 +6,7 @@ import io.github.twodeckhands.ccudeck.data.DiagramSource
 import io.github.twodeckhands.ccudeck.data.Recording
 import io.github.twodeckhands.ccudeck.ui.Period
 import io.github.twodeckhands.ccudeck.ui.Scale
-import io.github.twodeckhands.ccudeck.ui.TimeWindow
+import io.github.twodeckhands.ccudeck.ui.Section
 import io.github.twodeckhands.ccudeck.ui.chartData
 import io.github.twodeckhands.ccudeck.ui.timeTicks
 import java.io.ByteArrayOutputStream
@@ -244,7 +244,7 @@ class DiagramTest {
 	@Test
 	fun `zooming keeps the time under the fingers and stays within the recording`() {
 		val recording = fullRecording { 1.0 }
-		val day = TimeWindow(end - 86_400.0, end.toDouble())
+		val day = Section(end - 86_400.0, end.toDouble())
 		val closer = day.moved(focus = 0.25f, shift = 0f, zoom = 2f, recording)
 		assertEquals(43_200.0, closer.width, 1e-6)
 		assertEquals("still a quarter from the left", day.start + 21_600, closer.start + closer.width / 4, 1e-6)
@@ -259,19 +259,56 @@ class DiagramTest {
 		assertEquals("small steps add up", closer.start - 432, slow.start, 0.5)
 
 		assertEquals("no closer than an hour", 3600.0, day.moved(1f, 0f, 1000f, recording).width, 1e-6)
-		val longAgo = TimeWindow(end - 100 * 86_400.0, end - 80 * 86_400.0)
+		val longAgo = Section(end - 100 * 86_400.0, end - 80 * 86_400.0)
 		assertEquals("twelve values of six hours each", 3 * 86_400.0, longAgo.moved(0.5f, 0f, 1000f, recording).width, 1e-6)
-		assertEquals("moving on does not widen it", 3600.0, TimeWindow(end - 3600.0, end.toDouble()).moved(0f, 2000f, 1f, recording).width, 1e-6)
+		assertEquals("moving on does not widen it", 3600.0, Section(end - 3600.0, end.toDouble()).moved(0f, 2000f, 1f, recording).width, 1e-6)
 
 		val all = day.moved(0.5f, 0f, 0.0001f, recording)
-		assertEquals(TimeWindow(recording.oldest.toDouble(), end.toDouble()), all)
+		assertEquals(Section(recording.oldest.toDouble(), end.toDouble()), all)
+	}
+
+	@Test
+	fun `values can be enlarged as well`() {
+		// The target temperature goes from 5 to 24 degrees, the actual one only from 22.5 to 23.
+		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "SET_TEMPERATURE", "°C", kind = 1), source("ABC0000001:1", "ACTUAL_TEMPERATURE", "°C", kind = 2)))
+		val bytes = file(end, diagram.sources.map { it.column to "GAUGE" }, listOf(Triple("AVERAGE", 1, 1728))) { column, time ->
+			val isEven = time / 7200 % 2 == 0L
+			if (column == 0) { if (isEven) 5.0 else 24.0 } else { if (isEven) 22.5 else 23.0 }
+		}
+		val panel = chartData(diagram, Recording.read(ByteBuffer.wrap(bytes))!!, Period.Day, 0, BERLIN).panels.single()
+		val all = panel.scale(null)
+		assertEquals(5.0 to 25.0, all.min to all.max)
+
+		val focus = ((22.75 - all.min) / (all.max - all.min)).toFloat()
+		val section = panel.moved(null, null, focus, shift = 0f, zoom = 20f)!!
+		assertEquals(1.0, section.width, 1e-6)
+		assertEquals("the value under the fingers stays there", 22.75, section.start + focus * section.width, 1e-5)
+		val scale = Scale.within(section)
+		assertEquals(section.start to section.end, scale.min to scale.max)
+		assertEquals("labels only within: ${scale.ticks}", true, scale.ticks.size in 2..6 && scale.ticks.all { it in section.start..section.end })
+		assertEquals(1, scale.digits)
+
+		assertEquals("up", section.start - 0.5, panel.moved(section, null, 0f, shift = 0.5f, zoom = 1f)!!.start, 1e-6)
+		assertEquals("not beyond the end", 25.0, panel.moved(section, null, 0f, shift = -100f, zoom = 1f)!!.end, 1e-6)
+		assertEquals("not endlessly", 20.0 / 50, panel.moved(section, null, 0f, 0f, zoom = 1000f)!!.width, 1e-6)
+		assertNull("all of it again", panel.moved(section, null, 0.5f, 0f, zoom = 0.01f))
+		assertNull("nothing to move", panel.moved(null, null, 0.5f, shift = 0.3f, zoom = 1f))
+	}
+
+	@Test
+	fun `enlarged columns still start at zero`() {
+		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "RAIN_COUNTER", "mm")))
+		val panel = chartData(diagram, fullRecording("COUNTER") { 1 / 3600.0 }, Period.Day, 0, BERLIN).panels.single()
+		val section = panel.moved(null, null, focus = 0.8f, shift = 0f, zoom = 4f)!!
+		assertEquals(0.0, section.start, 0.0)
+		assertEquals(panel.scale(null).max / 4, section.end, 1e-9)
 	}
 
 	@Test
 	fun `points get closer when zooming in`() {
 		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "POWER", "W")))
 		val recording = fullRecording { (it - end).toDouble() }
-		fun shown(from: Double, to: Double) = chartData(diagram, recording, TimeWindow(end - from * 86_400, end - to * 86_400), BERLIN)
+		fun shown(from: Double, to: Double) = chartData(diagram, recording, Section(end - from * 86_400, end - to * 86_400), BERLIN)
 		assertEquals(listOf(150L, 1800L, 7200L, 86_400L, 604_800L), Period.entries.map { chartData(diagram, recording, it, 0, BERLIN).span })
 		assertEquals("a day last month", 1800L, shown(20.0, 19.0).span)
 		assertEquals("a day last spring", 21_600L, shown(300.0, 299.0).span)
@@ -294,7 +331,7 @@ class DiagramTest {
 		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "POWER", "W")))
 		// A report every two hours.
 		val recording = fullRecording { time -> if ((end - time) % 7200 == 0L) (end - time) / 3600.0 else Double.NaN }
-		val plot = chartData(diagram, recording, TimeWindow(end - 7.5 * 3600, end - 6.5 * 3600), BERLIN).panels.single().plots.single()
+		val plot = chartData(diagram, recording, Section(end - 7.5 * 3600, end - 6.5 * 3600), BERLIN).panels.single().plots.single()
 		assertEquals(false, plot.isEmpty)
 		assertEquals(6.5, plot.minimum!!, 0.1)
 		assertEquals(7.5, plot.maximum!!, 0.1)
@@ -305,7 +342,7 @@ class DiagramTest {
 		val diagram = Diagram(1, "Demo", "", listOf(source("ABC0000001:1", "RAIN_COUNTER", "mm")))
 		// 1 mm per hour.
 		val recording = fullRecording("COUNTER") { 1 / 3600.0 }
-		fun plot(from: Double, to: Double) = chartData(diagram, recording, TimeWindow(end - from * 3600, end - to * 3600), BERLIN).panels.single().plots.single()
+		fun plot(from: Double, to: Double) = chartData(diagram, recording, Section(end - from * 3600, end - to * 3600), BERLIN).panels.single().plots.single()
 		val hours = plot(5.5, 2.5)
 		assertEquals(listOf(1.0, 1.0, 1.0, 1.0), hours.bars!!.map { Math.round(it.amount * 1e6) / 1e6 })
 		assertEquals(3.0, hours.total!!, 1e-6)
