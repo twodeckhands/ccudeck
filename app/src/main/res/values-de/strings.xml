@@ -32,6 +32,10 @@
     <string name="certificate">Gemerktes Zertifikat</string>
     <string name="certificate_reset">Zertifikat zurücksetzen</string>
     <string name="save">Speichern</string>
+    <string name="demo_offer">Keine CCU zur Hand? Sieh dich mit erfundenen Geräten um. Die Demo braucht kein Netzwerk.</string>
+    <string name="demo_start">Demo starten</string>
+    <string name="demo_on">Das ist die Demo: Alle Geräte sind erfunden, und nichts, was du hier tust, erreicht eine echte CCU.</string>
+    <string name="demo_end">Demo beenden</string>
     <string name="about">CCU Deck %1$s von Two Deckhands</string>
     <string name="about_hint">Freie Software unter der GNU GPL, Version 3. Keine Verbindung zur eQ‑3 AG, der Inhaberin der Marke Homematic.</string>
     <string name="source_code">Quellcode</string>

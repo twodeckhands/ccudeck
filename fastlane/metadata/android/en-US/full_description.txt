@@ -9,6 +9,7 @@ What it does:
 • Shows alarm and service messages with a counter
 • Puts every list in your own order
 • English and German, light and dark
+• Try it without a CCU: the demo comes with invented devices
 
 Easy on your CCU: the app sends only one request at a time, and only while it is visible.
 

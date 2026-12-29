@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -60,7 +61,9 @@ class MainActivity : ComponentActivity() {
 		setContent {
 			DeckTheme {
 				Surface(Modifier.fillMaxSize()) {
-					LocalNetworkGate { DeckNavigation() }
+					val viewModel: DeckViewModel = viewModel()
+					val isDemo by viewModel.isDemo.collectAsStateWithLifecycle()
+					LocalNetworkGate(isDemo, onDemo = { viewModel.setDemo(true) }) { DeckNavigation(viewModel) }
 				}
 			}
 		}
@@ -68,7 +71,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
+private fun DeckNavigation(viewModel: DeckViewModel) {
 	val nav = rememberNavController()
 	val idArgument = listOf(navArgument("id") { type = NavType.IntType })
 	val openTab = { tab: Tab ->
@@ -105,16 +108,16 @@ private fun DeckNavigation(viewModel: DeckViewModel = viewModel()) {
 		composable("settings") { SettingsScreen(viewModel, onBack = nav::navigateUp) }
 	}
 	LaunchedEffect(Unit) {
-		if (viewModel.config.value.host.isBlank()) nav.navigate("settings") else viewModel.start()
+		if (viewModel.config.value.host.isBlank() && !viewModel.isDemo.value) nav.navigate("settings") else viewModel.start()
 	}
 }
 
 /**
  * From Android 17 on, apps need permission to reach devices on the local network. Without it,
- * connections merely time out, so the app asks up front instead of showing a misleading error.
+ * connections merely time out, so the app asks up front instead of showing a misleading error. The demo needs no network.
  */
 @Composable
-private fun LocalNetworkGate(content: @Composable () -> Unit) {
+private fun LocalNetworkGate(isDemo: Boolean, onDemo: () -> Unit, content: @Composable () -> Unit) {
 	if (Build.VERSION.SDK_INT < 37) return content()
 	val context = LocalContext.current
 	fun isGranted() =
@@ -130,7 +133,8 @@ private fun LocalNetworkGate(content: @Composable () -> Unit) {
 		granted = isGranted()
 		onPauseOrDispose { }
 	}
-	if (granted) return content()
+	// One place for both cases: the open page stays open when the demo starts or ends.
+	if (granted || isDemo) return content()
 
 	Column(
 		Modifier.fillMaxSize().padding(32.dp),
@@ -147,5 +151,6 @@ private fun LocalNetworkGate(content: @Composable () -> Unit) {
 				context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 			}) { Text(stringResource(R.string.permission_settings)) }
 		}
+		TextButton(onDemo) { Text(stringResource(R.string.demo_start)) }
 	}
 }

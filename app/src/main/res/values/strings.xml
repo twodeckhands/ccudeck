@@ -33,6 +33,10 @@
     <string name="certificate">Remembered certificate</string>
     <string name="certificate_reset">Reset certificate</string>
     <string name="save">Save</string>
+    <string name="demo_offer">No CCU at hand? Look around with invented devices. The demo needs no network.</string>
+    <string name="demo_start">Start demo</string>
+    <string name="demo_on">This is the demo: all devices are invented, and nothing you do here reaches a real CCU.</string>
+    <string name="demo_end">End demo</string>
     <string name="about">CCU Deck %1$s by Two Deckhands</string>
     <string name="about_hint">Free software under the GNU GPL, version 3. Not affiliated with eQ‑3 AG, the owner of the Homematic brand.</string>
     <string name="source_code">Source code</string>

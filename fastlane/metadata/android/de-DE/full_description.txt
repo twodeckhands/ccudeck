@@ -9,6 +9,7 @@ Das kann die App:
 • Alarm- und Servicemeldungen mit Zähler anzeigen
 • Jede Liste in deine eigene Reihenfolge bringen
 • Deutsch und Englisch, hell und dunkel
+• Ausprobieren ohne CCU: Die Demo bringt erfundene Geräte mit
 
 Schonend für die CCU: Die App stellt immer nur eine Anfrage auf einmal und nur, solange sie sichtbar ist.
 

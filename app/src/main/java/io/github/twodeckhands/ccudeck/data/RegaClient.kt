@@ -25,7 +25,7 @@ enum class CcuError { HostNotFound, Timeout, LoginRequired, CertificateChanged, 
 class CcuException(val error: CcuError, cause: Throwable? = null) : Exception(error.name, cause)
 
 /** Runs scripts on the CCU, strictly one at a time: the CCU does not cope well with parallel load. */
-class RegaClient(private val settings: SettingsStore) {
+class RegaClient(private val settings: SettingsStore) : Ccu {
 	private val mutex = Mutex()
 	private val plain = OkHttpClient.Builder()
 		.connectTimeout(5, TimeUnit.SECONDS)
@@ -44,33 +44,32 @@ class RegaClient(private val settings: SettingsStore) {
 			.build()
 	}
 
-	suspend fun inventoryText(): String = run(RegaScripts.inventory)
+	override suspend fun inventoryText(): String = run(RegaScripts.inventory)
 
-	suspend fun values(ids: Collection<Int>): Map<Int, DpValue> =
+	override suspend fun values(ids: Collection<Int>): Map<Int, DpValue> =
 		if (ids.isEmpty()) emptyMap() else parse { RegaParser.values(run(RegaScripts.values(ids))) }
 
-	suspend fun send(commands: List<Command>) = expectAccepted(commands.size, RegaScripts.write(commands))
+	override suspend fun send(commands: List<Command>) = expectAccepted(commands.size, RegaScripts.write(commands))
 
-	suspend fun programs(): List<Program> = parse { RegaParser.programs(run(ProgramScripts.list)) }
+	override suspend fun programs(): List<Program> = parse { RegaParser.programs(run(ProgramScripts.list)) }
 
-	suspend fun runProgram(id: Int) = expectAccepted(1, ProgramScripts.run(id))
+	override suspend fun runProgram(id: Int) = expectAccepted(1, ProgramScripts.run(id))
 
-	suspend fun setProgramActive(id: Int, active: Boolean) = expectAccepted(1, ProgramScripts.setActive(id, active))
+	override suspend fun setProgramActive(id: Int, active: Boolean) = expectAccepted(1, ProgramScripts.setActive(id, active))
 
-	suspend fun variables(): List<Variable> = parse { RegaParser.variables(run(VariableScripts.list)) }
+	override suspend fun variables(): List<Variable> = parse { RegaParser.variables(run(VariableScripts.list)) }
 
-	suspend fun messages(): List<Message> = parse { RegaParser.messages(run(MessageScripts.list)) }
+	override suspend fun messages(): List<Message> = parse { RegaParser.messages(run(MessageScripts.list)) }
 
-	suspend fun confirm(messageIds: Collection<Int>) = expectAccepted(messageIds.size, MessageScripts.confirm(messageIds))
+	override suspend fun confirm(messageIds: Collection<Int>) = expectAccepted(messageIds.size, MessageScripts.confirm(messageIds))
 
-	/** Everything about the diagrams except the recorded values, as lines for [DiagramParser.diagrams]. */
-	suspend fun diagramLines(): List<String> = parse {
+	override suspend fun diagramLines(): List<String> = parse {
 		val definitions = RegaParser.payload(run(DiagramScripts.definitions))
 		val sources = DiagramParser.diagrams(definitions).flatMap { it.sources }.map { it.address to it.parameter }.distinct()
 		if (sources.isEmpty()) definitions else definitions + RegaParser.payload(run(DiagramScripts.names(sources)))
 	}
 
-	suspend fun recording(diagramId: Int): Recording = parse {
+	override suspend fun recording(diagramId: Int): Recording = parse {
 		val lines = RegaParser.payload(run(DiagramScripts.recording(diagramId)))
 		withContext(Dispatchers.Default) { DiagramParser.recording(lines) } ?: throw CcuException(CcuError.NoRecording)
 	}

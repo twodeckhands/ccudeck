@@ -76,6 +76,7 @@ import java.time.format.FormatStyle
 fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
 	val config by viewModel.config.collectAsStateWithLifecycle()
 	val state by viewModel.state.collectAsStateWithLifecycle()
+	val isDemo by viewModel.isDemo.collectAsStateWithLifecycle()
 	if (state.inventory != null) PollWhileVisible(viewModel, Unit) { viewModel.pollMessageCount() }
 	Scaffold(
 		topBar = {
@@ -96,7 +97,8 @@ fun CategoriesScreen(viewModel: DeckViewModel, onOpen: (Int) -> Unit, onTab: (Ta
 				Text(stringResource(R.string.loading_structure), textAlign = TextAlign.Center)
 			}
 			else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-				if (config.host.isBlank()) {
+				if (isDemo) item(key = "demo") { DemoCard(isDemo = true, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), viewModel::setDemo) }
+				else if (config.host.isBlank()) {
 					item { Button(onSettings, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.set_up)) } }
 				}
 				state.error?.let { item { ErrorCard(it, onRetry = if (inventory == null) viewModel::reloadInventory else null) } }
@@ -324,6 +326,13 @@ private fun TiltCard(view: ChannelView, closedWhenVertical: Boolean, onChange: (
 fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 	val config by viewModel.config.collectAsStateWithLifecycle()
 	val certificate by viewModel.certificate.collectAsStateWithLifecycle()
+	val isDemo by viewModel.isDemo.collectAsStateWithLifecycle()
+	val demoCard = @Composable {
+		DemoCard(isDemo) { on ->
+			viewModel.setDemo(on)
+			if (on) onBack()
+		}
+	}
 	var host by rememberSaveable { mutableStateOf(config.host) }
 	var encrypted by rememberSaveable { mutableStateOf(config.encrypted) }
 	var username by rememberSaveable { mutableStateOf(config.username) }
@@ -343,38 +352,42 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 			Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
 			verticalArrangement = Arrangement.spacedBy(16.dp),
 		) {
-			OutlinedTextField(
-				host, { host = it }, Modifier.fillMaxWidth(),
-				label = { Text(stringResource(R.string.host)) }, singleLine = true,
-				placeholder = { Text(CcuConfig.EXAMPLE_HOST) },
-				keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-			)
-			Row(verticalAlignment = Alignment.CenterVertically) {
-				Column(Modifier.weight(1f)) {
-					Text(stringResource(R.string.encrypted))
-					Hint(stringResource(R.string.encrypted_hint))
+			val isNew = config.host.isBlank()
+			if (isDemo || isNew) demoCard()
+			if (!isDemo) {
+				OutlinedTextField(
+					host, { host = it }, Modifier.fillMaxWidth(),
+					label = { Text(stringResource(R.string.host)) }, singleLine = true,
+					placeholder = { Text(CcuConfig.EXAMPLE_HOST) },
+					keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+				)
+				Row(verticalAlignment = Alignment.CenterVertically) {
+					Column(Modifier.weight(1f)) {
+						Text(stringResource(R.string.encrypted))
+						Hint(stringResource(R.string.encrypted_hint))
+					}
+					Switch(encrypted || username.isNotBlank(), { encrypted = it }, enabled = username.isBlank())
 				}
-				Switch(encrypted || username.isNotBlank(), { encrypted = it }, enabled = username.isBlank())
+				OutlinedTextField(
+					username, { username = it }, Modifier.fillMaxWidth(),
+					label = { Text(stringResource(R.string.username)) }, singleLine = true,
+					supportingText = { Text(stringResource(R.string.username_hint)) },
+					keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+				)
+				OutlinedTextField(
+					password, { password = it }, Modifier.fillMaxWidth(), enabled = username.isNotBlank(),
+					label = { Text(stringResource(R.string.password)) }, singleLine = true,
+					visualTransformation = PasswordVisualTransformation(),
+					keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+				)
 			}
-			OutlinedTextField(
-				username, { username = it }, Modifier.fillMaxWidth(),
-				label = { Text(stringResource(R.string.username)) }, singleLine = true,
-				supportingText = { Text(stringResource(R.string.username_hint)) },
-				keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-			)
-			OutlinedTextField(
-				password, { password = it }, Modifier.fillMaxWidth(), enabled = username.isNotBlank(),
-				label = { Text(stringResource(R.string.password)) }, singleLine = true,
-				visualTransformation = PasswordVisualTransformation(),
-				keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-			)
 			Column {
 				Text(stringResource(R.string.refresh_interval, refresh))
 				Slider(refresh.toFloat(), { refresh = (it / 5).toInt() * 5 }, valueRange = 5f..60f, steps = 10)
 				Hint(stringResource(R.string.refresh_hint))
 			}
 			if (Build.VERSION.SDK_INT >= 33) LanguageChoice()
-			certificate?.let {
+			certificate?.takeUnless { isDemo }?.let {
 				Column {
 					Text(stringResource(R.string.certificate))
 					Hint(it)
@@ -391,10 +404,19 @@ fun SettingsScreen(viewModel: DeckViewModel, onBack: () -> Unit) {
 					onBack()
 				},
 				modifier = Modifier.fillMaxWidth(),
-				enabled = host.isNotBlank(),
+				enabled = host.isNotBlank() || isDemo,
 			) { Text(stringResource(R.string.save)) }
+			if (!isDemo && !isNew) demoCard()
 			About()
 		}
+	}
+}
+
+@Composable
+private fun DemoCard(isDemo: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) = Card(modifier.fillMaxWidth()) {
+	Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+		Text(stringResource(if (isDemo) R.string.demo_on else R.string.demo_offer))
+		TextButton({ onChange(!isDemo) }, Modifier.align(Alignment.End)) { Text(stringResource(if (isDemo) R.string.demo_end else R.string.demo_start)) }
 	}
 }
 

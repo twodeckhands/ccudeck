@@ -13,6 +13,7 @@ An Android app to control a Homematic CCU3 in your home network. It talks direct
 - **Diagrams** recorded by the CCU, from one day to five years
 - **Notifications**: alarm and service messages, with a counter
 - Put every list in your own order
+- A demo with invented devices, to try the app without a CCU
 - Easy on the CCU: one request at a time, and only while the app is visible
 
 ## Requirements

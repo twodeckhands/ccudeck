@@ -41,6 +41,21 @@ class SettingsStore(context: Context) {
 	/** SHA-256 of the CCU certificate seen on the first encrypted connection. */
 	val certificate: StateFlow<String?> = _certificate.asStateFlow()
 
+	private val demoPrefs = context.getSharedPreferences("demo", Context.MODE_PRIVATE)
+	private val _isDemo = MutableStateFlow(prefs.getBoolean("demo", false))
+
+	/** Whether the app shows invented devices instead of the CCU. */
+	val isDemo: StateFlow<Boolean> = _isDemo.asStateFlow()
+
+	/** How the lists look. The demo must not change that for the real CCU. */
+	private val lists get() = if (_isDemo.value) demoPrefs else prefs
+
+	fun setDemo(on: Boolean) {
+		prefs.edit { putBoolean("demo", on) }
+		if (!on) demoPrefs.edit { clear() }
+		_isDemo.value = on
+	}
+
 	private fun load() = CcuConfig(
 		host = prefs.getString("host", null).orEmpty(),
 		encrypted = prefs.getBoolean("encrypted", false),
@@ -67,12 +82,12 @@ class SettingsStore(context: Context) {
 	}
 
 	var showInternalPrograms: Boolean
-		get() = prefs.getBoolean("internal_programs", false)
-		set(value) = prefs.edit { putBoolean("internal_programs", value) }
+		get() = lists.getBoolean("internal_programs", false)
+		set(value) = lists.edit { putBoolean("internal_programs", value) }
 
 	var showInternalVariables: Boolean
-		get() = prefs.getBoolean("internal_variables", false)
-		set(value) = prefs.edit { putBoolean("internal_variables", value) }
+		get() = lists.getBoolean("internal_variables", false)
+		set(value) = lists.edit { putBoolean("internal_variables", value) }
 
 	/** Channels of tilt sensors on doors that are closed when the sensor is vertical. */
 	var closedWhenVertical: Set<Int>
@@ -84,9 +99,9 @@ class SettingsStore(context: Context) {
 
 	fun saveOrder(list: String, ids: List<Int>) = saveIds("order_$list", ids)
 
-	private fun ids(key: String) = prefs.getString(key, null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
+	private fun ids(key: String) = lists.getString(key, null)?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
 
-	private fun saveIds(key: String, ids: Collection<Int>) = prefs.edit {
+	private fun saveIds(key: String, ids: Collection<Int>) = lists.edit {
 		if (ids.isEmpty()) remove(key) else putString(key, ids.joinToString(","))
 	}
 

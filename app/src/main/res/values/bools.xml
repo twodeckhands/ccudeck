@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Language of the invented devices in the demo. -->
+    <bool name="is_german">false</bool>
+</resources>

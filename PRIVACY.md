@@ -19,7 +19,7 @@ The app excludes this data from Android backups. It is deleted when you uninstal
 
 ## Connections
 
-The app connects only to the CCU whose address you enter. It reads the names and states of your devices, system variables, programs, messages and recorded diagrams, and sends the commands you give. With a login, the connection is always encrypted (HTTPS). Without a login it is unencrypted (HTTP), unless you switch encryption on.
+The app connects only to the CCU whose address you enter. It reads the names and states of your devices, system variables, programs, messages and recorded diagrams, and sends the commands you give. With a login, the connection is always encrypted (HTTPS). Without a login it is unencrypted (HTTP), unless you switch encryption on. The demo with invented devices connects to nothing.
 
 The links to the source code, privacy policy and licence in the settings open in your browser. The [privacy statement of GitHub](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies there.
 
@@ -56,7 +56,7 @@ Die App nimmt diese Daten von Android-Sicherungen aus. Sie werden gelöscht, wen
 
 ## Verbindungen
 
-Die App verbindet sich nur mit der CCU, deren Adresse du eingibst. Sie liest die Namen und Zustände deiner Geräte, Systemvariablen, Programme, Meldungen und aufgezeichneten Diagramme und sendet die Befehle, die du gibst. Mit Anmeldung ist die Verbindung immer verschlüsselt (HTTPS). Ohne Anmeldung ist sie unverschlüsselt (HTTP), sofern du die Verschlüsselung nicht einschaltest.
+Die App verbindet sich nur mit der CCU, deren Adresse du eingibst. Sie liest die Namen und Zustände deiner Geräte, Systemvariablen, Programme, Meldungen und aufgezeichneten Diagramme und sendet die Befehle, die du gibst. Mit Anmeldung ist die Verbindung immer verschlüsselt (HTTPS). Ohne Anmeldung ist sie unverschlüsselt (HTTP), sofern du die Verschlüsselung nicht einschaltest. Die Demo mit erfundenen Geräten verbindet sich mit nichts.
 
 Die Links zu Quellcode, Datenschutzerklärung und Lizenz in den Einstellungen öffnen sich in deinem Browser. Dort gilt die [Datenschutzerklärung von GitHub](https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement).
 
