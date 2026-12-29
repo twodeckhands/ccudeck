@@ -10,7 +10,7 @@ Das kann die App:
 • Deutsch und Englisch, hell und dunkel
 • Ausprobieren ohne CCU im Demo-Modus
 
-Geringe CCU Last: minimale Anfragenanzahl an der CCU und keine Hintergrundanfragen.
+Geringe CCU-Last: minimale Anfragenanzahl an der CCU und keine Hintergrundanfragen.
 
 Das brauchst du:
 • Eine CCU3 im Heimnetz, deren Firewall den Zugriff auf die Skript-Schnittstelle erlaubt
