@@ -1,23 +1,54 @@
+import java.util.Properties
+
 plugins {
 	alias(libs.plugins.android.application)
 	alias(libs.plugins.kotlin.compose)
 }
 
+fun properties(file: File) = Properties().apply { if (file.exists()) file.inputStream().use(::load) }
+
+// The key and its passwords live outside the project; local.properties says where. Without it, releases stay unsigned.
+val signing = properties(rootProject.file("local.properties")).getProperty("signing.properties")?.let { properties(file(it)) }
+
 android {
-	namespace = "app.ccudeck"
+	namespace = "io.github.twodeckhands.ccudeck"
 	compileSdk {
 		version = release(37) { minorApiLevel = 2 }
 	}
 
 	defaultConfig {
-		applicationId = "app.ccudeck"
+		applicationId = "io.github.twodeckhands.ccudeck"
 		minSdk = 26
 		targetSdk = 37
 		versionCode = 1
-		versionName = "0.1.0"
+		versionName = "1.0.0"
+	}
+
+	// Google signs the app in the Play Store with another key, so Android could not update one version with the other.
+	// With an ID of its own, the Play Store leaves the version from F-Droid or GitHub alone.
+	flavorDimensions += "store"
+	productFlavors {
+		create("fdroid") {
+			dimension = "store"
+			isDefault = true
+		}
+		create("play") {
+			dimension = "store"
+			applicationIdSuffix = ".play"
+		}
+	}
+
+	val releaseKey = signing?.let {
+		signingConfigs.create("release") {
+			storeFile = file(it.getProperty("storeFile"))
+			storePassword = it.getProperty("storePassword")
+			keyAlias = it.getProperty("keyAlias")
+			keyPassword = it.getProperty("keyPassword")
+		}
 	}
 	buildTypes {
 		release {
+			signingConfig = releaseKey
 			isMinifyEnabled = true
 			isShrinkResources = true
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -29,6 +60,12 @@ android {
 	}
 	buildFeatures {
 		compose = true
+		buildConfig = true
+	}
+	dependenciesInfo {
+		// A block that only Google can read; F-Droid does not accept it.
+		includeInApk = false
+		includeInBundle = false
 	}
 	androidResources {
 		generateLocaleConfig = true

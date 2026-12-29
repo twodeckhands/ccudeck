@@ -1,0 +1,23 @@
+CCU Deck steuert deine Geräte von Homematic und Homematic IP über deine eigene CCU3. Die App spricht direkt mit der CCU in deinem Heimnetz. Sie braucht keine Cloud, kein Konto und keine Zusatzsoftware auf der CCU.
+
+Das kann die App:
+• Gewerke mit dem aktuellen Zustand aller Geräte anzeigen
+• Direkt in der Liste schalten, dimmen, Rollläden fahren und Temperaturen einstellen
+• Systemvariablen anzeigen und ändern
+• Programme anzeigen und starten
+• Die von der CCU aufgezeichneten Diagramme anzeigen, von einem Tag bis zu fünf Jahren
+• Alarm- und Servicemeldungen mit Zähler anzeigen
+• Jede Liste in deine eigene Reihenfolge bringen
+• Deutsch und Englisch, hell und dunkel
+
+Schonend für die CCU: Die App stellt immer nur eine Anfrage auf einmal und nur, solange sie sichtbar ist.
+
+Das brauchst du:
+• Eine CCU3 im Heimnetz, deren Firewall den Zugriff auf die Skript-Schnittstelle erlaubt
+• Unterwegs: eine VPN-Verbindung in dein Heimnetz
+
+Privat: Die App enthält keine Werbung und keine Analysedienste und schickt uns keine Daten. Dein CCU-Passwort wird nur auf deinem Gerät und verschlüsselt gespeichert.
+
+CCU Deck ist freie Software (GPL-3.0). Für sicherheitskritische Zwecke, zum Beispiel als Brand- oder Einbruchmelder, ist die App nicht geeignet.
+
+Homematic ist eine Marke der eQ-3 AG. Diese App steht in keiner Verbindung zur eQ-3 AG und wird von ihr nicht unterstützt.

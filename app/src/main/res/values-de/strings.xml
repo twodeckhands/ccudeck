@@ -32,6 +32,11 @@
     <string name="certificate">Gemerktes Zertifikat</string>
     <string name="certificate_reset">Zertifikat zurücksetzen</string>
     <string name="save">Speichern</string>
+    <string name="about">CCU Deck %1$s von Two Deckhands</string>
+    <string name="about_hint">Freie Software unter der GNU GPL, Version 3. Keine Verbindung zur eQ‑3 AG, der Inhaberin der Marke Homematic.</string>
+    <string name="source_code">Quellcode</string>
+    <string name="privacy">Datenschutzerklärung</string>
+    <string name="licence">Lizenz</string>
     <string name="last_update">Stand %1$s</string>
     <string name="value_time">Letzte Änderung: %1$s</string>
     <string name="never_received">Noch kein Wert empfangen</string>
