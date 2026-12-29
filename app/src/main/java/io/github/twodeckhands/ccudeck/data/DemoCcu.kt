@@ -1,6 +1,7 @@
 package io.github.twodeckhands.ccudeck.data
 
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -16,6 +17,13 @@ class DemoCcu(private val isGerman: () -> Boolean, private val clock: () -> Long
 	private val started = clock()
 	private val weather = DemoWeather(zone.rules.getOffset(Instant.ofEpochMilli(started)).totalSeconds)
 	private val seconds get() = clock() / 1000
+
+	/** When it was last this time of day. */
+	private fun lastTime(hour: Int, minute: Int): Long {
+		val now = Instant.ofEpochMilli(started).atZone(zone)
+		val today = now.with(LocalTime.of(hour, minute))
+		return (if (today < now) today else today.minusDays(1)).toInstant().toEpochMilli()
+	}
 
 	/** In the language the app has at the moment. */
 	private inner class Name(private val german: String, private val english: String = german) {
@@ -271,22 +279,22 @@ class DemoCcu(private val isGerman: () -> Boolean, private val clock: () -> Long
 	}
 
 	private val programs = listOf(
-		DemoProgram(Name("Alles aus", "All lights off"), Name("Schaltet alle Lampen aus.", "Switches off all lamps."), true, started - 11 * HOUR) {
+		DemoProgram(Name("Alles aus", "All lights off"), Name("Schaltet alle Lampen aus.", "Switches off all lamps."), true, lastTime(23, 45)) {
 			setAll(lights, 0.0)
 		},
-		DemoProgram(Name("Guten Morgen", "Good morning"), Name("Öffnet alle Rollläden.", "Opens all blinds."), true, started - 17 * HOUR) {
+		DemoProgram(Name("Guten Morgen", "Good morning"), Name("Öffnet alle Rollläden.", "Opens all blinds."), true, lastTime(6, 30)) {
 			setAll(shutters, 1.0)
 		},
 		DemoProgram(
 			Name("Gute Nacht", "Good night"), Name("Schaltet alle Lampen aus und schließt die Rollläden.", "Switches off all lamps and closes the blinds."),
-			false, started - 26 * HOUR,
+			false, lastTime(22, 50),
 		) {
 			setAll(lights, 0.0)
 			setAll(shutters, 0.0)
 		},
 		DemoProgram(
 			Name("Terrasse bei Dämmerung", "Patio light at dusk"), Name("Schaltet das Licht auf der Terrasse ein.", "Switches on the light on the patio."),
-			true, started - 3 * HOUR,
+			true, lastTime(17, 10),
 		) { setAll(listOf(lights.last()), 1.0) },
 		DemoProgram(Name("Paketbox geleert", "Parcel box emptied"), Name(""), true, null, isInternal = true) { parcelBox.set("false") },
 	)

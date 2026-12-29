@@ -173,6 +173,13 @@ class DemoTest {
 	}
 
 	@Test
+	fun programsRanAtFittingTimesOfDay() = runBlocking {
+		val lastRuns = ccu.programs().associate { it.name to it.lastRun }
+		assertEquals("this morning", "2026-05-20 06:30:00", lastRuns["Good morning"])
+		assertEquals("not later today", "2026-05-19 22:50:00", lastRuns["Good night"])
+	}
+
+	@Test
 	fun unknownTargetsAreRejected() = runBlocking {
 		fun rejected(action: suspend () -> Unit) = assertEquals(
 			CcuError.CommandRejected, runCatching { runBlocking { action() } }.exceptionOrNull().let { (it as CcuException).error },
