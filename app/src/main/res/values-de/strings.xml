@@ -18,6 +18,7 @@
     <string name="permission_settings">App-Einstellungen öffnen</string>
     <string name="error_host">Die CCU wurde unter diesem Namen nicht gefunden. Versuche es in den Einstellungen mit der IP-Adresse.</string>
     <string name="error_timeout">Die CCU antwortet nicht. Bist du im Heimnetz oder per VPN verbunden?</string>
+    <string name="firewall_hint">Falls ja, blockiert vielleicht die Firewall der CCU den Zugriff. Öffne in der CCU „Einstellungen > Systemsteuerung > Firewall konfigurieren“ und stelle „Remote Homematic-Script API“ auf „Eingeschränkt“. Damit ist der Zugriff nur aus dem Heimnetz erlaubt.</string>
     <string name="error_login">Die CCU verlangt eine gültige Anmeldung. Bitte prüfe in den Einstellungen Benutzername (Groß-/Kleinschreibung beachten) und Passwort.</string>
     <string name="error_certificate">Die CCU zeigt ein anderes Zertifikat als bisher. Falls du das nicht erwartest, melde dich nicht an. Andernfalls setze es in den Einstellungen zurück.</string>
     <string name="error_response">Die CCU hat unerwartet oder unvollständig geantwortet.</string>

@@ -19,6 +19,7 @@
     <string name="permission_settings">Open app settings</string>
     <string name="error_host">The CCU was not found under this name. Try its IP address in the settings.</string>
     <string name="error_timeout">The CCU does not answer. Are you on your home network or connected by VPN?</string>
+    <string name="firewall_hint">If so, the firewall of the CCU may be blocking access. On the CCU, open “Settings > Control panel > Configure firewall” and set “Remote Homematic script API” to “Restricted access”. This allows access from your home network only.</string>
     <string name="error_login">The CCU requires a valid login. Please check user name (upper and lower case matter) and password in the settings.</string>
     <string name="error_certificate">The CCU shows a different certificate than before. If you did not expect this, do not log in. Otherwise reset it in the settings.</string>
     <string name="error_response">The CCU sent an unexpected or incomplete answer.</string>

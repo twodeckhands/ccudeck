@@ -1,0 +1,2 @@
+If the app cannot connect, it now explains the firewall setting on the CCU
+Changing the language during the first setup no longer opens the settings twice

@@ -13,8 +13,10 @@ Das kann die App:
 Geringe CCU-Last: minimale Anfragenanzahl an der CCU und keine Hintergrundanfragen.
 
 Das brauchst du:
-• Eine CCU3 im Heimnetz, deren Firewall den Zugriff auf die Skript-Schnittstelle erlaubt
+• Eine CCU3 im Heimnetz
 • Unterwegs: eine VPN-Verbindung in dein Heimnetz
+
+Keine Verbindung? Öffne in der CCU „Einstellungen > Systemsteuerung > Firewall konfigurieren“ und stelle „Remote Homematic-Script API“ auf „Eingeschränkt“. Damit ist der Zugriff nur aus dem Heimnetz erlaubt.
 
 Privat: Die App enthält keine Werbung und keine Analysedienste und verschickt keine Daten. Dein CCU-Passwort wird nur auf deinem Gerät und verschlüsselt gespeichert.
 

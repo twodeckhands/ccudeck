@@ -1,0 +1,2 @@
+Falls keine Verbindung zustande kommt, erklärt die App jetzt die Firewall-Einstellung der CCU
+Wer beim ersten Einrichten die Sprache wechselt, landet nicht mehr doppelt in den Einstellungen

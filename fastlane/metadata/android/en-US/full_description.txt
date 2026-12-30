@@ -13,8 +13,10 @@ What it does:
 Designed with CCU load in mind: minimizes the number of requests and works only while it is visible.
 
 What you need:
-• A CCU3 in your home network, with access to its script interface allowed in the firewall settings
+• A CCU3 in your home network
 • Away from home: a VPN connection to your home network
+
+No connection? On the CCU, open “Settings > Control panel > Configure firewall” and set “Remote Homematic script API” to “Restricted access”. This allows access from your home network only.
 
 Private: the app contains no advertising and no analytics, and sends no data. Your CCU password is stored encrypted on your device only.
 

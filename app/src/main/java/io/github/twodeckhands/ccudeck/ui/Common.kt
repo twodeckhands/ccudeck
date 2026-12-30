@@ -89,6 +89,8 @@ fun ErrorCard(error: CcuError, modifier: Modifier = Modifier, onRetry: (() -> Un
 		Column(Modifier.padding(16.dp)) {
 			Text(stringResource(error.message()))
 			if (onRetry != null) {
+				// Nothing was ever read from this CCU, and its firewall drops requests without an answer.
+				if (error == CcuError.Timeout) Text(stringResource(R.string.firewall_hint), Modifier.padding(top = 8.dp))
 				TextButton(onRetry, Modifier.align(Alignment.End)) { Text(stringResource(R.string.try_again)) }
 			}
 		}

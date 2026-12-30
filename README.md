@@ -20,7 +20,7 @@ An Android app to control a Homematic CCU3 in your home network. It talks direct
 
 - Android 8.0 or later
 - A CCU3. The app was developed and tested with one; other systems with the same interface may work, but are untested.
-- The CCU must allow access to its script interface from your phone. On the CCU, open *Settings → Control panel → Configure firewall* and allow access to the *Remote Homematic-Script API* (German: *Einstellungen → Systemsteuerung → Firewall konfigurieren*).
+- The CCU must allow access to its script interface. If the app gets no answer, open *Settings → Control panel → Configure firewall* on the CCU and set *Remote Homematic script API* to *Restricted access* (German: *Einstellungen → Systemsteuerung → Firewall konfigurieren*, *Remote Homematic-Script API* auf *Eingeschränkt*). This allows access from your home network only. The list of addresses on the same page usually covers networks that start with 192.168. If yours is different, add it there, for example `;10.0.0.0/8`.
 - Your phone has to be in your home network, or connected to it by VPN. **Never make the ports of your CCU accessible from the internet.**
 
 If authentication is switched on in the CCU (recommended), enter the user name exactly as it is written there, including upper and lower case. With a login, the connection is always encrypted.
