@@ -7,8 +7,6 @@ What it does:
 • Shows and starts programs
 • Shows the diagrams recorded by the CCU
 • Shows alarm and service messages with a counter
-• English and German, light and dark
-• Try it without a CCU in demo mode
 
 Designed with CCU load in mind: minimizes the number of requests and works only while it is visible.
 

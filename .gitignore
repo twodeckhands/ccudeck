@@ -1,6 +1,6 @@
 # Personal data (device list, addresses) and third-party files
 /private/
-/TinyMatic/
+/publish/
 
 # Android / Gradle
 .gradle/

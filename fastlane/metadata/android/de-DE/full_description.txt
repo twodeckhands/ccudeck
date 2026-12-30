@@ -7,8 +7,6 @@ Das kann die App:
 • Programme anzeigen und starten
 • Die von der CCU aufgezeichneten Diagramme anzeigen
 • Alarm- und Servicemeldungen mit Zähler anzeigen
-• Deutsch und Englisch, hell und dunkel
-• Ausprobieren ohne CCU im Demo-Modus
 
 Geringe CCU-Last: minimale Anfragenanzahl an der CCU und keine Hintergrundanfragen.
 
