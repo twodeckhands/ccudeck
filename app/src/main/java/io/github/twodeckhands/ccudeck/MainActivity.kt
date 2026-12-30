@@ -83,7 +83,8 @@ private fun DeckNavigation(viewModel: DeckViewModel) {
 			restoreState = true
 		}
 	}
-	val openSettings = { nav.navigate("settings") }
+	// Single: a change of language or a rotation during the first setup must not open the page a second time.
+	val openSettings = { nav.navigate("settings") { launchSingleTop = true } }
 	NavHost(nav, startDestination = Tab.Categories.route) {
 		composable(Tab.Categories.route) {
 			CategoriesScreen(viewModel, onOpen = { nav.navigate("category/$it") }, onTab = openTab, onSettings = openSettings)
@@ -110,7 +111,7 @@ private fun DeckNavigation(viewModel: DeckViewModel) {
 		composable("settings") { SettingsScreen(viewModel, onBack = nav::navigateUp) }
 	}
 	LaunchedEffect(Unit) {
-		if (viewModel.config.value.host.isBlank() && !viewModel.isDemo.value) nav.navigate("settings") else viewModel.start()
+		if (viewModel.config.value.host.isBlank() && !viewModel.isDemo.value) openSettings() else viewModel.start()
 	}
 }
 
